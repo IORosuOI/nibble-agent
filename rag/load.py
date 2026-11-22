@@ -7,13 +7,14 @@ Two sources:
 Every recipe comes out as a dict:
   recipe_id, title, ingredients (lines with amounts), steps, ingredient_names (staples removed),
   source, category, nutrition_basis, servings, servings_estimated, nutrition_per_serving, nutrition_totals,
-  single_step, tags, allergens, allergens_steps_only, allergens_known, eval_holdout
+  single_step, tags, allergens, allergens_steps_only, allergens_known, allergens_checked, words, eval_holdout
 
 Allergens are computed from each recipe's own text with recipe_eval.allergens; data/recipe_allergens.json is
 only used to cross-check them (see _finish).
 """
 import json
 import math
+import re
 
 from recipe_eval import allergens as A
 from recipe_eval import labels as L
@@ -25,6 +26,16 @@ EVAL_PATH = ROOT / "data" / "eval_examples.jsonl"
 POOL_PATH = ROOT / "data" / "recipes_merged.jsonl"
 ALLERGENS_PATH = ROOT / "data" / "recipe_allergens.json"
 NUTRIENTS = ("kcal", "protein_g", "carb_g", "fat_g")
+# The allergens recipe_eval/allergens.py can detect: whatever data/allergen_map.json lists. Adding an allergen there
+# (keywords and all) is enough for it to be tagged, stored and filterable after the next refresh or rebuild.
+ALLERGEN_NAMES = tuple(json.loads(A.MAP_PATH.read_text(encoding="utf8"))["allergens"])
+_WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+
+
+def recipe_words(ingredients, steps):
+    """Every distinct lowercase word in a recipe's ingredient lines and steps. The dislike filter matches these
+    exactly (steps too, because some ingredient lists are incomplete and the ingredient only appears there)."""
+    return sorted(set(_WORD.findall(" ".join(list(ingredients) + list(steps)).lower())))
 
 
 def _read_jsonl(path):
@@ -92,6 +103,8 @@ def _finish(recipes, holdout, allergens_path=None):
         r["allergens"] = a["allergens"]
         r["allergens_steps_only"] = a["steps_only"]
         r["allergens_known"] = True
+        r["allergens_checked"] = list(ALLERGEN_NAMES)   # which allergens this recipe was checked for
+        r["words"] = recipe_words(r["ingredients"], r["steps"])
         r["eval_holdout"] = r["recipe_id"] in holdout
     if mismatches:
         raise AllergenMismatch(

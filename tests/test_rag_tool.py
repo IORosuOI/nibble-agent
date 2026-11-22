@@ -1,0 +1,158 @@
+"""Tests for the search_recipes tool, on a throwaway in-memory Qdrant built from 150 golden recipes (no Docker).
+
+Run from the project root:
+    python -m unittest discover -s tests -t . -v
+The first run downloads the embedding model (about 70 MB) if it isn't cached yet.
+"""
+import asyncio
+import contextlib
+import io
+import unittest
+import warnings
+from types import SimpleNamespace
+
+from qdrant_client import models
+
+from rag.build_index import create_collection, index_recipes, refresh_fields
+from rag.common import get_client, point_id
+from rag.load import ALLERGEN_NAMES, load_eval
+from rag.search import UnfilterableAllergen, UnknownAllergen, mentions, word_forms
+from rag.load import recipe_words
+from rag.tool import search_recipes
+
+COLLECTION = "test_recipes"
+PROFILES = {
+    "demo": SimpleNamespace(allergens=["peanuts", "dairy"], dislikes=["mushrooms"], likes=["spicy"]),
+    "celery": SimpleNamespace(allergens=["celery"], dislikes=[], likes=[]),
+    "typo": SimpleNamespace(allergens=["peanutz"], dislikes=[], likes=[]),
+    "none": SimpleNamespace(allergens=[], dislikes=[], likes=[]),
+}
+
+
+def get_profile(profile_id):
+    if profile_id not in PROFILES:
+        raise KeyError(f"No profile with id {profile_id!r}")
+    return PROFILES[profile_id]
+
+
+class SearchRecipesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        warnings.simplefilter("ignore")   # local Qdrant warns that payload indexes have no effect
+        cls.client = get_client(":memory:")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cls.recipes = load_eval()[:150]
+            create_collection(cls.client, COLLECTION)
+            index_recipes(cls.client, COLLECTION, cls.recipes, report=False)
+
+    def run_tool(self, query, **kw):
+        kw.setdefault("exclude_eval_set", False)   # every recipe here is a golden one
+        return search_recipes(query, client=self.client, collection=COLLECTION, get_profile=get_profile, **kw)
+
+    def test_profile_allergens_never_come_back(self):
+        for query in ("creamy cheese pasta", "peanut butter cookies", "butter cake", "pancakes"):
+            res = self.run_tool(query, profile_id="demo", k=10)
+            self.assertTrue(res.recipes)
+            for r in res.recipes:
+                self.assertFalse({"milk", "peanut"} & set(r.allergens), f"{r.recipe_id} {r.allergens}")
+
+    def test_exclude_allergen_word_is_a_hard_filter(self):
+        res = self.run_tool("omelette", exclude=["eggs"], k=10)
+        self.assertTrue(all("egg" not in r.allergens for r in res.recipes))
+
+    def test_dislikes_are_avoided(self):
+        res = self.run_tool("mushroom risotto", profile_id="demo", k=5)
+        self.assertEqual(res.relaxed, [])
+        self.assertEqual(len(res.recipes), 5)
+        for r in res.recipes:
+            self.assertFalse(mentions(recipe_words(r.ingredients, r.steps), "mushrooms"), r.title)
+
+    def test_untagged_allergen_in_exclude_is_a_dislike(self):
+        res = self.run_tool("chicken soup", exclude=["Celery"], k=5)
+        self.assertEqual(len(res.recipes), 5)
+        for r in res.recipes:
+            self.assertFalse(mentions(recipe_words(r.ingredients, r.steps), "celery"), r.title)
+
+    def test_multi_word_dislike_needs_every_word(self):
+        words = recipe_words(["1 green bell pepper", "2 onions"], ["Chop the pepper."])
+        self.assertTrue(mentions(words, "green peppers"))
+        self.assertTrue(mentions(words, "Onion"))
+        self.assertFalse(mentions(words, "red peppers"))
+        res = self.run_tool("stuffed peppers", exclude=["green peppers"], k=5)
+        for r in res.recipes:
+            self.assertFalse(mentions(recipe_words(r.ingredients, r.steps), "green peppers"), r.title)
+
+    def test_dislikes_relaxed_when_too_few_left(self):
+        # "and" is in 149 of these 150 recipes, so only one is left without it
+        res = self.run_tool("dinner", exclude=["and"], k=10)
+        self.assertEqual(len(res.recipes), 10)
+        self.assertEqual(res.relaxed, ["and"])
+        self.assertEqual(len({r.recipe_id for r in res.recipes}), 10)   # no recipe twice
+
+    def test_shown_ids_never_come_back(self):
+        first = self.run_tool("chicken", k=5)
+        shown = [r.recipe_id for r in first.recipes]
+        again = self.run_tool("chicken", shown_ids=shown, k=5)
+        self.assertEqual(len(again.recipes), 5)
+        self.assertFalse(set(shown) & {r.recipe_id for r in again.recipes})
+
+    def test_eval_mode_leaves_out_golden_recipes(self):
+        res = self.run_tool("chicken", exclude_eval_set=True)
+        self.assertEqual(res.recipes, [])   # every recipe in this index is a golden one
+
+    def test_unfilterable_allergen_raises(self):
+        with self.assertRaises(UnfilterableAllergen):
+            self.run_tool("soup", profile_id="celery")
+
+    def test_unknown_allergen_raises(self):
+        with self.assertRaises(UnknownAllergen):
+            self.run_tool("soup", profile_id="typo")
+
+    def test_unknown_profile_raises(self):
+        with self.assertRaises(KeyError):
+            self.run_tool("soup", profile_id="nobody")
+
+    def test_bad_k_and_query_raise(self):
+        for k in (0, 11):
+            with self.assertRaises(ValueError):
+                self.run_tool("soup", k=k)
+        with self.assertRaises(ValueError):
+            self.run_tool("   ")
+
+    def test_index_behind_allergen_map_refuses_then_refresh_fixes_it(self):
+        pid = point_id(self.recipes[0]["recipe_id"])
+        stale = [a for a in ALLERGEN_NAMES if a != "milk"]
+        self.client.set_payload(COLLECTION, {"allergens_checked": stale, "allergens": []}, points=[pid], wait=True)
+        with self.assertRaises(UnfilterableAllergen):
+            self.run_tool("cake", exclude=["milk"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            refresh_fields(self.client, COLLECTION)
+        p = self.client.retrieve(COLLECTION, [pid], with_payload=True)[0].payload
+        self.assertEqual(sorted(p["allergens_checked"]), sorted(ALLERGEN_NAMES))
+        self.assertEqual(p["allergens"], self.recipes[0]["allergens"])
+        self.run_tool("cake", exclude=["milk"])   # no longer refuses
+
+    def test_word_forms(self):
+        self.assertTrue(word_forms("Mushrooms") >= {"mushrooms", "mushroom"})
+        self.assertIn("cherries", word_forms("cherry"))
+        self.assertIn("tomato", word_forms("tomatoes"))
+
+
+class McpServerTest(unittest.TestCase):
+    def test_search_recipes_is_registered_with_the_agreed_inputs(self):
+        from mcp_server.server import mcp
+        tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+        self.assertIn("search_recipes", tools)
+        params = set(tools["search_recipes"].input_schema["properties"])
+        self.assertEqual(params, {"query", "profile_id", "exclude", "shown_ids", "k"})
+
+    def test_errors_reach_the_caller_with_their_reason(self):
+        from mcp.server.mcpserver.exceptions import ToolError
+        from mcp_server.server import mcp
+        with self.assertRaises(ToolError) as ctx:
+            asyncio.run(mcp.call_tool("search_recipes", {"query": "soup", "k": 50}))
+        self.assertIn("k must be between 1 and 10", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

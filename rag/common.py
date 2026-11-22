@@ -34,10 +34,19 @@ def settings():
 
 
 def get_client(url=None):
-    """Qdrant client. Pass ':memory:' for a throwaway in-process database (tests, no Docker needed)."""
-    from qdrant_client import QdrantClient
+    """Qdrant client. Pass ':memory:' for a throwaway in-process database (tests, no Docker needed; a new empty one
+    each call). Server clients are reused per URL: opening one costs about 0.4 s, which every search would pay."""
     url = url or settings()["url"]
-    return QdrantClient(location=":memory:") if url == ":memory:" else QdrantClient(url=url, timeout=60)
+    if url == ":memory:":
+        from qdrant_client import QdrantClient
+        return QdrantClient(location=":memory:")
+    return _server_client(url)
+
+
+@lru_cache(maxsize=8)
+def _server_client(url):
+    from qdrant_client import QdrantClient
+    return QdrantClient(url=url, timeout=60)
 
 
 @lru_cache(maxsize=1)

@@ -48,10 +48,20 @@ python -m rag.search "pasta" --exclude-eval     # leave out the 1,200 test recip
 ```
 
 `--no` takes allergens in plain words ("dairy", "nuts" and "peanuts" work). An allergen the data doesn't tag raises an
-error instead of being ignored. The tagged allergens are milk, egg, fish, shellfish, tree_nut, peanut, soy, sesame,
-wheat and gluten.
+error instead of being ignored. The tagged allergens are whatever `data/allergen_map.json` lists, today milk, egg,
+fish, shellfish, tree_nut, peanut, soy, sesame, wheat and gluten. Celery, mustard, lupin and sulphites (EU allergens
+not in the map yet) raise `UnfilterableAllergen`; any other unknown word raises `UnknownAllergen`.
 
-**6. Check the allergen filter** (after every rebuild):
+**After `data/allergen_map.json` changes** (for example when celery is added), re-tag the index in place. It
+recomputes every recipe's allergens and word list from its stored text, without re-embedding (about 4 minutes):
+
+```
+python -m rag.build_index --refresh
+```
+
+Until then, search refuses the new allergen rather than return recipes that weren't checked for it.
+
+**6. Check the allergen filter** (after every rebuild or refresh):
 
 ```
 python -m rag.search --check
@@ -61,27 +71,45 @@ It checks every recipe in the index: stored allergens must match the recipe's ow
 some common combinations) the recipes that pass the filter must be exactly the safe ones. It exits with code 1 on any
 failure.
 
-**From code** (this is what the `search_recipes` MCP tool will call):
+**The `search_recipes` tool** (what the MCP server exposes; the logic is in `tool.py`):
 
 ```python
-from rag.search import search
+from rag.tool import search_recipes
 
-hits = search("spicy chicken dinner", exclude_allergens=["milk"], exclude_recipe_ids=["r00042"], k=5)
-for h in hits:
-    print(h["title"], h["score"], h["allergens"])
+result = search_recipes("slow cooker spicy chicken", profile_id="demo", exclude=["olives"], shown_ids=[], k=5)
+for r in result.recipes:
+    print(r.title, r.score, r.allergens)
+print(result.relaxed)   # dislikes that had to be let back in because too few recipes were left
 ```
 
-Each hit is the full stored recipe (`recipe_id`, `title`, `ingredients`, `steps`, `servings`, nutrition, `tags`,
-`allergens`, `source`, ...) plus its `score`.
+- The profile's allergens, and words in `exclude` that are tagged allergens ("dairy"), are hard filters, never relaxed.
+- The profile's dislikes and the other `exclude` words remove recipes whose ingredient lines or steps contain them
+  (singular and plural; every word of a phrase like "green peppers"). If fewer than k recipes are left, the rest are
+  filled without them, and the dislikes those recipes contain are listed in `relaxed`.
+- `shown_ids` never come back. With the environment variable `NIBBLE_EVAL_MODE=1`, the 1,200 golden-set recipes never
+  come back either (set it on the server for evaluation runs).
+- Errors: unknown profile (`KeyError`), empty query or `k` outside 1 to 10 (`ValueError`), a profile allergen that
+  can't be filtered (`UnfilterableAllergen`) or isn't an allergen at all (`UnknownAllergen`).
+
+Lower level, without profiles: `rag.search.search(query, k, exclude_allergens, exclude_recipe_ids, exclude_eval_set,
+dislikes)` returns each hit as the full stored recipe plus its `score`.
+
+**Tests** (no Docker needed: they build a throwaway in-memory index of 150 test recipes, about a minute):
+
+```
+python -m unittest discover -s tests -t . -v
+```
 
 ## Files
 
 | File | What it does |
 | --- | --- |
 | `common.py` | Settings (Qdrant URL and collection from `config.yaml`), embedding model, point IDs |
-| `load.py` | Reads the pool or the test set into one shape; adds tags, allergens and the test-set flag; builds the text that is embedded |
-| `build_index.py` | Creates the collection and payload indexes, embeds every recipe, uploads |
-| `search.py` | Search with hard filters (allergens, recipes already shown, test set) and the allergen filter checks |
+| `load.py` | Reads the pool or the test set into one shape; adds tags, allergens, the word list and the test-set flag; builds the text that is embedded |
+| `build_index.py` | Creates the collection and payload indexes, embeds every recipe, uploads; `--refresh` re-tags in place |
+| `search.py` | Search with filters (allergens, dislikes, recipes already shown, test set) and the allergen filter checks |
+| `tool.py` | `search_recipes`: profile in, top k safe recipes out (wrapped by `mcp_server/server.py`) |
+| `../tests/test_rag_tool.py` | Tests for the tool, on an in-memory index |
 
 ## Reports
 

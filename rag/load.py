@@ -61,14 +61,15 @@ def ingredient_names(lines):
     return list(dict.fromkeys(n for n in names if n and not S.is_staple(n)))
 
 
-def _tags(ingredients, basis, per_serving, totals):
-    """Same rules as recipe_eval.labels.row_tags, so a recipe gets the same mood tags as in the dataset."""
+def recipe_tags(ingredients, steps, basis, per_serving, totals):
+    """Same rules as recipe_eval.labels.row_tags, so a recipe gets the same mood and diet tags as in the dataset
+    (the keyword tags read the steps too). Fiber is not passed: no tag rule uses it."""
     if basis.startswith("label") and per_serving:
-        return L.all_tags(ingredients, *(per_serving[k] for k in NUTRIENTS))
+        return L.all_tags(ingredients, *(per_serving[k] for k in NUTRIENTS), steps=steps)
     if basis == "computed, no servings" and totals:
         return L.all_tags(ingredients, *(totals[k] for k in NUTRIENTS), None,
-                          per_serving=False, margin=L.COMPUTED_MARGIN)
-    return L.all_tags(ingredients)
+                          per_serving=False, margin=L.COMPUTED_MARGIN, steps=steps)
+    return L.all_tags(ingredients, steps=steps)
 
 
 class AllergenMismatch(ValueError):
@@ -94,7 +95,8 @@ def _finish(recipes, holdout, allergens_path=None):
     checked, mismatches = 0, []
     for r in recipes:
         r["ingredient_names"] = ingredient_names(r["ingredients"])
-        r["tags"] = _tags(r["ingredients"], r["nutrition_basis"], r["nutrition_per_serving"], r["nutrition_totals"])
+        r["tags"] = recipe_tags(r["ingredients"], r["steps"], r["nutrition_basis"], r["nutrition_per_serving"],
+                                r["nutrition_totals"])
         a = A.recipe_allergens(r["ingredients"], r["steps"])
         if r["recipe_id"] in known:
             checked += 1

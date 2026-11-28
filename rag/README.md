@@ -47,13 +47,15 @@ python -m rag.search "spicy chicken dinner" --no milk peanut -k 5
 python -m rag.search "pasta" --exclude-eval     # leave out the 1,200 test recipes (use this during evaluation)
 ```
 
-`--no` takes allergens in plain words ("dairy", "nuts" and "peanuts" work). An allergen the data doesn't tag raises an
-error instead of being ignored. The tagged allergens are whatever `data/allergen_map.json` lists, today milk, egg,
-fish, shellfish, tree_nut, peanut, soy, sesame, wheat and gluten. Celery, mustard, lupin and sulphites (EU allergens
-not in the map yet) raise `UnfilterableAllergen`; any other unknown word raises `UnknownAllergen`.
+`--no` takes allergens in plain words ("dairy", "nuts", "peanuts", "crustacean", "sulfites" work). The tagged
+allergens are whatever `data/allergen_map.json` lists, today all 14 EU families (gluten, crustaceans, egg, fish,
+peanut, soy, milk, tree_nut, celery, mustard, sesame, sulphites, lupin, molluscs) plus shellfish (crustaceans or
+molluscs) and wheat. An EU allergen the map or the index doesn't cover raises `UnfilterableAllergen` instead of being
+ignored; any other unknown word raises `UnknownAllergen`.
 
-**After `data/allergen_map.json` changes** (for example when celery is added), re-tag the index in place. It
-recomputes every recipe's allergens and word list from its stored text, without re-embedding (about 4 minutes):
+**After `data/allergen_map.json` or the tag rules in `recipe_eval/labels.py` change**, re-tag the index in place. It
+recomputes every recipe's allergens, tags and word list from its stored text and nutrition, without re-embedding
+(about 4 minutes):
 
 ```
 python -m rag.build_index --refresh
@@ -67,7 +69,8 @@ Until then, search refuses the new allergen rather than return recipes that were
 python -m rag.search --check
 ```
 
-It checks every recipe in the index: stored allergens must match the recipe's own text, and for each allergen (and
+It checks every recipe in the index: stored allergens must match the recipe's own text, stored tags must match the
+current tag rules, and for each allergen (and
 some common combinations) the recipes that pass the filter must be exactly the safe ones. It exits with code 1 on any
 failure.
 

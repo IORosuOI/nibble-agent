@@ -8,8 +8,9 @@ The MCP server (mcp_server/server.py) exposes this as the `search_recipes` tool;
 
 Rules (agreed schema: docs/MILESTONE2.md section 4):
   - Profile allergens, and words in `exclude` that are tagged allergens ("dairy" -> milk), are hard filters and are
-    never relaxed. A profile allergen that can't be filtered (celery, mustard, lupin, sulphites until
-    data/allergen_map.json tags them) raises UnfilterableAllergen instead of returning recipes that might contain it.
+    never relaxed. The tagged allergens are whatever data/allergen_map.json lists (today all 14 EU families plus
+    shellfish and wheat). A profile allergen that can't be filtered (the map doesn't tag it, or the index hasn't been
+    refreshed for it yet) raises UnfilterableAllergen instead of returning recipes that might contain it.
   - Profile dislikes, and every other word in `exclude`, remove recipes whose ingredient lines or steps mention them.
     Only if that leaves fewer than k recipes are the remaining slots filled without them; the dislikes those extra
     recipes contain are listed in `relaxed`, so the agent knows to swap them out.
@@ -82,7 +83,7 @@ def search_recipes(query, profile_id=None, exclude=(), shown_ids=(), k=5, *,
         profile = get_profile(profile_id)
         allergen_words += profile.allergens
         dislikes += profile.dislikes
-    # A craving's "no dairy" is an allergen filter; "no mushrooms" (or "no celery", which isn't tagged) is a dislike.
+    # A craving's "no dairy" is an allergen filter; "no mushrooms" (not an allergen) is a dislike.
     for w in exclude:
         (allergen_words if allergen_key(w) in ALLERGENS else dislikes).append(w)
     allergens = normalize_allergens(allergen_words)   # raises rather than drop an allergen

@@ -3,7 +3,7 @@
 Run from the project root (Qdrant must be running: docker compose up -d):
     python -m rag.build_index --source eval              # 1,200 golden recipes, to test the pipeline
     python -m rag.build_index --source pool --recreate   # the full 23,395-recipe pool
-    python -m rag.build_index --refresh                  # recompute allergens and words in place (no embedding)
+    python -m rag.build_index --refresh                  # recompute allergens, tags and words in place (no embedding)
 Options: --limit N (first N recipes only), --batch-size N, --url URL (default from config.yaml).
 
 Re-running is safe: point IDs come from recipe_id, so existing recipes are overwritten, not duplicated.
@@ -17,7 +17,7 @@ from qdrant_client import models
 from recipe_eval import allergens as A
 
 from .common import DENSE, EMBED_DIM, MODEL_CACHE, SPARSE, get_client, get_model, point_id, settings
-from .load import ALLERGEN_NAMES, chunk_text, load, recipe_words
+from .load import ALLERGEN_NAMES, chunk_text, load, recipe_tags, recipe_words
 
 # Payload fields that filters use. Qdrant must index them BEFORE the bulk upload so filtered search stays fast.
 PAYLOAD_INDEXES = {
@@ -115,21 +115,27 @@ def index_recipes(client, name, recipes, batch_size=64, report=True):
 
 
 def refresh_fields(client, name, batch=500):
-    """Recompute every recipe's allergens (with the current allergen_map.json) and its word list from its own
-    stored ingredients and steps, without re-embedding: about 4 minutes for the full pool instead of a 40-minute
-    rebuild. Run after allergen_map.json changes, then check with: python -m rag.search --check"""
+    """Recompute every recipe's allergens (with the current allergen_map.json), its tags (with the current
+    recipe_eval/labels.py rules) and its word list from its own stored text and nutrition, without re-embedding:
+    a few minutes for the full pool instead of a 40-minute rebuild. Run after allergen_map.json or the tag rules
+    change, then check with: python -m rag.search --check"""
     create_payload_indexes(client, name)
-    t0, done, changed, offset = time.perf_counter(), 0, 0, None
+    t0, done, changed, retagged, offset = time.perf_counter(), 0, 0, 0, None
     while True:
         points, offset = client.scroll(name, limit=batch, offset=offset, with_vectors=False,
-                                       with_payload=["ingredients", "steps", "allergens", "allergens_checked"])
+                                       with_payload=["ingredients", "steps", "allergens", "tags", "nutrition_basis",
+                                                     "nutrition_per_serving", "nutrition_totals"])
         ops = []
         for p in points:
-            a = A.recipe_allergens(p.payload["ingredients"], p.payload["steps"])
+            q = p.payload
+            a = A.recipe_allergens(q["ingredients"], q["steps"])
             new = {"allergens": a["allergens"], "allergens_steps_only": a["steps_only"],
                    "allergens_known": True, "allergens_checked": list(ALLERGEN_NAMES),
-                   "words": recipe_words(p.payload["ingredients"], p.payload["steps"])}
-            changed += p.payload.get("allergens") != new["allergens"]
+                   "tags": recipe_tags(q["ingredients"], q["steps"], q["nutrition_basis"],
+                                       q.get("nutrition_per_serving"), q.get("nutrition_totals")),
+                   "words": recipe_words(q["ingredients"], q["steps"])}
+            changed += q.get("allergens") != new["allergens"]
+            retagged += q.get("tags") != new["tags"]
             ops.append(models.SetPayloadOperation(set_payload=models.SetPayload(payload=new, points=[p.id])))
         if ops:
             client.batch_update_points(name, update_operations=ops, wait=True)
@@ -137,8 +143,9 @@ def refresh_fields(client, name, batch=500):
         print(f"  {done} recipes refreshed", end="\r", flush=True)
         if offset is None:
             break
-    print(f"\nrefreshed {done} recipes: allergens ({', '.join(ALLERGEN_NAMES)}) and words, "
-          f"in {time.perf_counter() - t0:.0f}s; {changed} recipes got different allergens than before")
+    print(f"\nrefreshed {done} recipes: allergens ({', '.join(ALLERGEN_NAMES)}), tags and words, "
+          f"in {time.perf_counter() - t0:.0f}s; {changed} got different allergens and {retagged} different tags "
+          f"than before")
 
 
 def main():
@@ -149,7 +156,7 @@ def main():
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--url", help="Qdrant URL (default from config.yaml); ':memory:' for a throwaway test")
     ap.add_argument("--refresh", action="store_true",
-                    help="recompute allergens and words of the recipes already in the index (no embedding), then exit")
+                    help="recompute allergens, tags and words of the recipes already in the index (no embedding), then exit")
     args = ap.parse_args()
 
     name = settings()["collection"]

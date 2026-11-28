@@ -10,13 +10,14 @@ import io
 import unittest
 import warnings
 from types import SimpleNamespace
+from unittest import mock
 
 from qdrant_client import models
 
 from rag.build_index import create_collection, index_recipes, refresh_fields
 from rag.common import get_client, point_id
 from rag.load import ALLERGEN_NAMES, load_eval
-from rag.search import UnfilterableAllergen, UnknownAllergen, mentions, word_forms
+from rag.search import UnfilterableAllergen, UnknownAllergen, allergen_key, mentions, word_forms
 from rag.load import recipe_words
 from rag.tool import search_recipes
 
@@ -27,6 +28,14 @@ PROFILES = {
     "typo": SimpleNamespace(allergens=["peanutz"], dislikes=[], likes=[]),
     "none": SimpleNamespace(allergens=[], dislikes=[], likes=[]),
 }
+
+
+@contextlib.contextmanager
+def untagged(allergen):
+    """Act as if data/allergen_map.json didn't list `allergen` (an EU allergen the data isn't tagged with)."""
+    left = tuple(a for a in ALLERGEN_NAMES if a != allergen)
+    with mock.patch("rag.search.ALLERGENS", left), mock.patch("rag.tool.ALLERGENS", left):
+        yield
 
 
 def get_profile(profile_id):
@@ -68,10 +77,26 @@ class SearchRecipesTest(unittest.TestCase):
             self.assertFalse(mentions(recipe_words(r.ingredients, r.steps), "mushrooms"), r.title)
 
     def test_untagged_allergen_in_exclude_is_a_dislike(self):
-        res = self.run_tool("chicken soup", exclude=["Celery"], k=5)
+        with untagged("celery"):
+            res = self.run_tool("chicken soup", exclude=["Celery"], k=5)
         self.assertEqual(len(res.recipes), 5)
         for r in res.recipes:
             self.assertFalse(mentions(recipe_words(r.ingredients, r.steps), "celery"), r.title)
+
+    def test_new_eu_allergens_are_hard_filters(self):
+        for word, allergen, query in (("Celery", "celery", "chicken soup"), ("mustard", "mustard", "potato salad"),
+                                      ("crustacean", "crustaceans", "shrimp"), ("mollusks", "molluscs", "clams"),
+                                      ("sulfites", "sulphites", "beef stew with wine"), ("seafood", "shellfish", "shrimp")):
+            res = self.run_tool(query, exclude=[word], k=10)
+            self.assertTrue(res.recipes, word)
+            self.assertEqual(res.relaxed, [])   # an allergen is never a relaxable dislike
+            for r in res.recipes:
+                self.assertNotIn(allergen, r.allergens, f"{word}: {r.recipe_id} {r.allergens}")
+
+    def test_crustaceans_and_molluscs_are_separate(self):
+        self.assertEqual(allergen_key("crustacean"), "crustaceans")
+        self.assertEqual(allergen_key("Mollusc"), "molluscs")
+        self.assertEqual(allergen_key("seafood"), "shellfish")
 
     def test_multi_word_dislike_needs_every_word(self):
         words = recipe_words(["1 green bell pepper", "2 onions"], ["Chop the pepper."])
@@ -101,7 +126,8 @@ class SearchRecipesTest(unittest.TestCase):
         self.assertEqual(res.recipes, [])   # every recipe in this index is a golden one
 
     def test_unfilterable_allergen_raises(self):
-        with self.assertRaises(UnfilterableAllergen):
+        # every EU allergen is in allergen_map.json today, so pretend celery isn't
+        with untagged("celery"), self.assertRaises(UnfilterableAllergen):
             self.run_tool("soup", profile_id="celery")
 
     def test_unknown_allergen_raises(self):
@@ -122,7 +148,8 @@ class SearchRecipesTest(unittest.TestCase):
     def test_index_behind_allergen_map_refuses_then_refresh_fixes_it(self):
         pid = point_id(self.recipes[0]["recipe_id"])
         stale = [a for a in ALLERGEN_NAMES if a != "milk"]
-        self.client.set_payload(COLLECTION, {"allergens_checked": stale, "allergens": []}, points=[pid], wait=True)
+        self.client.set_payload(COLLECTION, {"allergens_checked": stale, "allergens": [], "tags": ["stale"]},
+                                points=[pid], wait=True)
         with self.assertRaises(UnfilterableAllergen):
             self.run_tool("cake", exclude=["milk"])
         with contextlib.redirect_stdout(io.StringIO()):
@@ -130,6 +157,7 @@ class SearchRecipesTest(unittest.TestCase):
         p = self.client.retrieve(COLLECTION, [pid], with_payload=True)[0].payload
         self.assertEqual(sorted(p["allergens_checked"]), sorted(ALLERGEN_NAMES))
         self.assertEqual(p["allergens"], self.recipes[0]["allergens"])
+        self.assertEqual(p["tags"], self.recipes[0]["tags"])
         self.run_tool("cake", exclude=["milk"])   # no longer refuses
 
     def test_word_forms(self):

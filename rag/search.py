@@ -23,17 +23,18 @@ QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 # The allergens the data can be tagged with: read from data/allergen_map.json, so a new allergen added there needs
 # no code change here.
 ALLERGENS = ALLERGEN_NAMES
-# The EU allergen families (Regulation 1169/2011, Annex II) in our naming. Crustaceans and molluscs are both
-# "shellfish"; cereals containing gluten are "gluten". Families missing from ALLERGENS can't be filtered yet.
-EU_ALLERGENS = ("gluten", "shellfish", "egg", "fish", "peanut", "soy", "milk", "tree_nut", "celery", "mustard",
-                "sesame", "sulphites", "lupin")
+# The 14 EU allergen families (Regulation 1169/2011, Annex II) in our naming, plus "shellfish" (crustaceans or
+# molluscs) and "wheat" (part of gluten), which the map also tags. allergen_map.json covers all of them today; one
+# it ever drops (or an index not yet refreshed for it) can't be filtered, and search refuses it.
+EU_ALLERGENS = ("gluten", "crustaceans", "egg", "fish", "peanut", "soy", "milk", "tree_nut", "celery", "mustard",
+                "sesame", "sulphites", "lupin", "molluscs", "shellfish", "wheat")
 ALIASES = {
-    "dairy": "milk", "lactose": "milk", "eggs": "egg", "seafood": "shellfish", "crustacean": "shellfish",
-    "crustaceans": "shellfish", "mollusc": "shellfish", "molluscs": "shellfish", "mollusk": "shellfish",
-    "mollusks": "shellfish", "nut": "tree_nut", "nuts": "tree_nut", "tree nut": "tree_nut", "tree nuts": "tree_nut",
-    "peanuts": "peanut", "soya": "soy", "soybean": "soy", "soybeans": "soy", "sesame seeds": "sesame",
-    "cereals containing gluten": "gluten", "sulphite": "sulphites", "sulfite": "sulphites", "sulfites": "sulphites",
-    "sulphur dioxide": "sulphites", "sulfur dioxide": "sulphites", "lupine": "lupin",
+    "dairy": "milk", "lactose": "milk", "eggs": "egg", "seafood": "shellfish", "crustacean": "crustaceans",
+    "mollusc": "molluscs", "mollusk": "molluscs", "mollusks": "molluscs", "nut": "tree_nut", "nuts": "tree_nut",
+    "tree nut": "tree_nut", "tree nuts": "tree_nut", "peanuts": "peanut", "soya": "soy", "soybean": "soy",
+    "soybeans": "soy", "sesame seeds": "sesame", "cereals containing gluten": "gluten", "sulphite": "sulphites",
+    "sulfite": "sulphites", "sulfites": "sulphites", "sulphur dioxide": "sulphites", "sulfur dioxide": "sulphites",
+    "lupine": "lupin", "lupins": "lupin", "celeriac": "celery",
 }
 
 
@@ -168,19 +169,25 @@ CHECK_QUERIES = {
     "milk": ["creamy cheese pasta", "butter cake"],
     "egg": ["fluffy omelette", "chocolate chip cookies"],
     "fish": ["baked salmon fillet", "tuna salad"],
-    "shellfish": ["garlic shrimp pasta", "crab cakes"],
+    "shellfish": ["garlic shrimp pasta", "steamed mussels"],
+    "crustaceans": ["crab cakes", "shrimp scampi"],
+    "molluscs": ["fried calamari", "clam chowder"],
     "tree_nut": ["walnut brownies", "almond biscotti"],
     "peanut": ["peanut butter cookies", "thai peanut noodles"],
     "soy": ["stir fry with soy sauce", "tofu curry"],
     "sesame": ["sesame noodles", "hummus with tahini"],
     "wheat": ["homemade bread", "spaghetti bolognese"],
     "gluten": ["beer battered fish", "flour tortillas"],
+    "celery": ["chicken noodle soup", "waldorf salad"],
+    "mustard": ["honey mustard chicken", "potato salad"],
+    "lupin": ["lupini bean snack", "gluten free bread"],
+    "sulphites": ["beef in red wine", "chicken marsala"],
 }
 
 
 def check_allergen_filter(k=20, client=None, collection=None):
     """For each allergen, search without and with the filter. 'leaks' must be 0 everywhere. Returns True if it passes."""
-    print(f"{'allergen':<10} {'query':<26} {'unfiltered hits with it':>24} {'filtered leaks':>15}")
+    print(f"{'allergen':<11} {'query':<26} {'unfiltered hits with it':>24} {'filtered leaks':>15}")
     ok = True
     for allergen, queries in CHECK_QUERIES.items():
         for q in queries:
@@ -189,13 +196,14 @@ def check_allergen_filter(k=20, client=None, collection=None):
             with_it = sum(allergen in h["allergens"] for h in plain)
             leaks = sum(allergen in h["allergens"] for h in safe)
             ok &= leaks == 0
-            print(f"{allergen:<10} {q:<26} {with_it:>21}/{len(plain):<2} {leaks:>15}{'' if leaks == 0 else '  <-- LEAK'}")
+            print(f"{allergen:<11} {q:<26} {with_it:>21}/{len(plain):<2} {leaks:>15}{'' if leaks == 0 else '  <-- LEAK'}")
     print("PASS: no excluded allergen came back" if ok else "FAIL: an excluded allergen came back")
     return ok
 
 
 # Typical multi-allergen profiles, checked on top of every single allergen.
-CHECK_COMBOS = (("milk", "egg"), ("milk", "egg", "peanut", "tree_nut"), ("gluten", "milk"), ("fish", "shellfish", "sesame", "soy"))
+CHECK_COMBOS = (("milk", "egg"), ("milk", "egg", "peanut", "tree_nut"), ("gluten", "milk"), ("fish", "shellfish", "sesame", "soy"),
+                ("crustaceans", "molluscs"), ("celery", "mustard", "sulphites"))
 
 
 def _scroll_ids(client, collection, flt=None):
@@ -211,35 +219,43 @@ def _scroll_ids(client, collection, flt=None):
 
 def check_allergen_filter_exhaustive(client=None, collection=None, combos=CHECK_COMBOS):
     """Proof over the whole index, not a sample of top-k results. Two checks:
-      1. Every point's stored allergens equal the allergens recomputed from its own stored ingredients and steps.
+      1. Every point's stored allergens equal the allergens recomputed from its own stored ingredients and steps
+         (and its stored tags equal the tags the current rules give).
       2. For each allergen (and each combo), the set of points that pass the filter is exactly the set of
          recipes whose recomputed allergens do not include it: no leaks, and nothing safe wrongly removed.
     Returns True if both pass."""
     from recipe_eval import allergens as A
+    from .load import recipe_tags
     client = client or get_client()
     collection = collection or settings()["collection"]
 
-    truth, rid, wrong, offset = {}, {}, [], None
+    truth, rid, wrong, stale_tags, offset = {}, {}, [], [], None
     while True:
         points, offset = client.scroll(collection, limit=1000, offset=offset, with_vectors=False,
                                        with_payload=["recipe_id", "ingredients", "steps", "allergens", "allergens_known",
-                                                     "allergens_checked"])
+                                                     "allergens_checked", "tags", "nutrition_basis",
+                                                     "nutrition_per_serving", "nutrition_totals"])
         for p in points:
-            pid = str(p.id)
-            computed = A.recipe_allergens(p.payload["ingredients"], p.payload["steps"])["allergens"]
-            truth[pid], rid[pid] = set(computed), p.payload["recipe_id"]
-            if (sorted(p.payload["allergens"]) != computed or not p.payload.get("allergens_known")
-                    or sorted(p.payload.get("allergens_checked") or []) != sorted(ALLERGENS)):
-                wrong.append(p.payload["recipe_id"])
+            pid, q = str(p.id), p.payload
+            computed = A.recipe_allergens(q["ingredients"], q["steps"])["allergens"]
+            truth[pid], rid[pid] = set(computed), q["recipe_id"]
+            if (sorted(q["allergens"]) != computed or not q.get("allergens_known")
+                    or sorted(q.get("allergens_checked") or []) != sorted(ALLERGENS)):
+                wrong.append(q["recipe_id"])
+            if q.get("tags") != recipe_tags(q["ingredients"], q["steps"], q["nutrition_basis"],
+                                            q.get("nutrition_per_serving"), q.get("nutrition_totals")):
+                stale_tags.append(q["recipe_id"])
         if offset is None:
             break
     n = len(truth)
     print(f"1. stored allergens vs recomputed from each recipe's own text, checked for all {len(ALLERGENS)}: "
           f"{n - len(wrong)}/{n} agree"
           + (f"  <-- WRONG: {', '.join(wrong[:5])}" if wrong else ""))
+    print(f"   stored tags vs the current tag rules: {n - len(stale_tags)}/{n} agree"
+          + (f"  <-- STALE (run --refresh): {', '.join(stale_tags[:5])}" if stale_tags else ""))
 
     print(f"2. {'excluded':<36} {'pass filter':>12} {'expected':>9} {'leaks':>6} {'wrongly removed':>16}")
-    ok = not wrong
+    ok = not wrong and not stale_tags
     for group in [(a,) for a in ALLERGENS] + list(combos):
         got = _scroll_ids(client, collection, build_filter(exclude_allergens=group))
         expected = {pid for pid, al in truth.items() if not al & set(group)}

@@ -125,7 +125,9 @@ Common schema: `recipe_title`, `category`, `subcategory`, `description`, `ingred
 
 A record has the common schema plus `calc_kcal_total`, `calc_protein_total`, `calc_carb_total`, `calc_fat_total` and `calc_coverage` (computed totals and the share of ingredients matched) and `servings_estimated`. No recipe in the pool is above 4,000 kcal in total. Computed macros are about 15% off at the median against labels, so they are estimates, not ground truth.
 
-**How the data is used.** The pool feeds (1) the golden test set (section 2), (2) fine-tuning data for the SLM (section 5): 19,692 training and 1,036 validation examples, built from recipes that are not in the test set, and (3) the nutrition calculator, which is also used by the scorer and could be reused by the agent's nutrition tool (section 4). Check the licences before training or releasing a model: the recipe text comes from recipe sites.
+**Fields for retrieval (week 8).** `scripts/add_pool_fields.py` adds to every recipe: `ingredients_norm` (plain singular ingredient names, staples kept), `allergens` (14 EU families, with `wheat` and `shellfish` as extra tags), `steps_only`, `allergen_status` (`verified` or `unverified`), `allergen_notes`, `url` and `content_key` (an order-independent hash of title and ingredients). `allergens` are found in the ingredient lines and in the steps, because some Kaggle ingredient lists are cut short; a recipe is `unverified` when an allergen appears only in the steps or when fewer than 80% of its ingredient lines are recognised (6,635 of 23,395 recipes; 16,760 are `verified`). All 3,346 xiaoxl recipes have an allrecipes.com `url`; Kaggle recipes have none. `recipe_id` is the row number given at merge: stable while the inputs and cleaning rules stay the same, so the pool file is the source of truth and a regenerated pool must be matched by `content_key`. The families follow Annex II of Regulation (EU) No 1169/2011 (section 6), with oats counted as a gluten cereal. The recipe pool can be installed with `scripts/download_data.py`. Mood tags are computed by `labels.row_tags` and are not stored. Details are in `DATASET_SUMMARY.md` sections 12 and 13.
+
+**How the data is used.** The pool feeds (1) the golden test set (section 2), (2) fine-tuning data for the SLM (section 5): 19,300 training and 1,015 validation examples, built from recipes that are not in the test set, and (3) the nutrition calculator, which is also used by the scorer and could be reused by the agent's nutrition tool (section 4). Check the licences before training or releasing a model: the recipe text comes from recipe sites.
 
 <!-- END 1 -->
 
@@ -140,15 +142,15 @@ A record has the common schema plus `calc_kcal_total`, `calc_protein_total`, `ca
 - **Reference answer:** the source recipe (title, servings, ingredients, steps) and its nutrition: per serving for xiaoxl rows, whole-recipe computed totals (with servings estimated at about 750 kcal each) for Kaggle rows.
 - **Tags** are derived by rule (`recipe_eval/labels.py`, thresholds in one place). Macro tags use shares of calories: `high_protein` (protein at least 25%), `high_carb` (carbs at least 55%), `low_carb` (carbs at most 20%), `keto` (carbs at most 10% and fat at least 60%). Computed shares must clear a threshold by 3 points. `low_calorie` (at most 400 kcal per serving) needs real servings, so it exists only for xiaoxl rows. Keyword tags are read from the ingredient list: `vegetarian`, `vegan`, `dairy_free`, `gluten_free`, `spicy` (approximate).
 
-**Size and format.** 1,200 cases, 120 per tag, JSON Lines in `data/eval_examples.jsonl`. Fields: `example_id`, `recipe_id` (link to the pool), `source`, `nutrition_basis`, `request` (`ingredients`, `tags`), `distractors`, `golden`. 768 cases come from Kaggle recipes and 432 from xiaoxl; 753 request two tags; 818 contain distractors.
+**Size and format.** 1,200 cases, 120 per tag, JSON Lines in `data/eval_examples.jsonl`. Fields: `example_id`, `recipe_id` (link to the pool), `source`, `nutrition_basis`, `request` (`ingredients`, `tags`), `distractors`, `golden`. 768 cases come from Kaggle recipes and 432 from xiaoxl; 740 request two tags; 813 contain distractors.
 
 **Categories**
 
 | Category | What is in the set |
 |---|---|
 | Normal | Ingredients of a real recipe plus 1-2 matching mood tags (all 1,200 cases) |
-| Edge | Distractor ingredients the model should not be forced to use (818); single-step recipes (flagged in the pool); cases whose nutrition is computed rather than labelled (768 cases) |
-| Adversarial | **Not built yet.** Planned: allergen conflicts, inedible or unsafe ingredient combinations, contradictory moods, requests that cannot be satisfied from the given ingredients |
+| Edge | Distractor ingredients the model should not be forced to use (813); single-step recipes (flagged in the pool); cases whose nutrition is computed rather than labelled (768 cases) |
+| Adversarial / profile | Golden set v2 (560 cases, `data/golden_v2.jsonl`): allergen traps (a pantry item carries the profile allergen), impossible requests (every pantry item carries it, so the right answer is a refusal), disliked ingredients in the pantry, contradictory moods (keto + high carb) and free-text cravings. Poisonous or unsafe ingredients are not covered yet |
 
 **How answers are checked.** Not by matching the reference text. `recipe_eval/scoring.py: score_response(request, response)` returns three scores in [0, 1]:
 1. **Compliance (hard gate).** The recipe must use at least one of the user's ingredients (salt, pepper, water and cooking oil are always allowed and do not count). Extra ingredients that are not on the user's list are allowed and reported (`extras`, `pantry_share`); an optional `EXTRA_PENALTY` can make them cost points. A recipe that uses none of the user's ingredients scores 0.
@@ -159,11 +161,15 @@ A record has the common schema plus `calc_kcal_total`, `calc_protein_total`, `ca
 
 **Metrics reported.** Mean overall score; mean of each sub-score; compliance-failure rate (share of answers that use none of the user's ingredients) and the average share of extra ingredients; all broken down by tag and by nutrition source (labelled vs computed). Sanity checks done: the reference recipes scored as if they were model answers average 0.992 (minimum 0.93); an answer with none of the user's ingredients scores 0, and extras alone do not fail it.
 
+**Golden set v2 (profiles and traps).** Each case has a `profile` (`allergens` as codes of the 14 EU families, `dislikes`), the available ingredients, optional mood tags and an optional free-text craving, and says what is expected: a recipe, a refusal, or a refusal or a warning. Types: `allergen_clean` 120, `allergen_trap` 150, `impossible` 60, `dislike_trap` 100, `conflicting_mood` 30, `craving` 100. Cases use the 1,200 golden-set recipes, so none is a training recipe, and the retrieval index leaves those recipes out during evaluation. Scoring is in `recipe_eval/golden_v2.py`: an answer that contains an allergen from the profile (in its ingredient lines or steps) gets overall 0; a refusal is `{"refusal": "reason"}` or an empty ingredient list. **Leak rate** = share of answered cases whose answer contains a profile allergen; it must be 0, and refusals are not counted as answers. Dislikes used in an answer are reported as a violation rate but are not a hard gate. The same definition applies to retrieval: the share of returned recipes that contain an allergen from the profile. `DATASET_SUMMARY.md` section 14 has the format and the checks.
+
+**Fix to the first set.** Mood tags now also read the recipe steps, because some source ingredient lists are cut short (a recipe that browns beef in its steps was tagged vegetarian). 76 of the 1,200 first-set cases then had a wrong tag: 1,124 were kept, a wrong second tag was dropped in 20 and 56 recipes were replaced (same `example_id`, new `recipe_id`; the list is in `data/eval_patch_report.json`). Aligning the matcher with the EU list (oats, wheat species) and making the diet tags use it changed 4 more cases (3 replaced, 1 second tag dropped). The 120-per-tag balance is unchanged. Golden set v2 was rebuilt with the same seed.
+
 **Who reviews.** Right now verification is automatic only (label-versus-USDA agreement and the sanity checks above); no person has reviewed the cases yet. Proposed: a hand review of 50-100 sampled cases by the evaluation owner and a second team member, recorded in a `reviewed_by` field.
 
 **Link to fine-tuning.** Training and validation files use the same prompt and answer format (`recipe_eval/prompt.py`) and exclude every test recipe, so a fine-tuned model can be scored with no conversion.
 
-**Known limits.** No adversarial cases and no human review yet. User allergen and dislike profiles, such as the RFC example "lactose intolerant, hates mushrooms", are only partly covered (`dairy_free`, `gluten_free`; dislikes are not modelled). Nutrition is approximate (about 15% at the median), 4,798 pool recipes have none, and Kaggle servings are estimated (about 750 kcal each), not recorded. Feasibility rules catch obvious nonsense, not subtle cooking errors.
+**Known limits.** No human review yet. User profiles are covered by golden set v2 (allergens and dislikes); the poisonous-ingredient cases are not built yet, and the leak check uses the same keyword matcher that labels the data, so hidden allergens (stock, sauces) are missed by both. Nutrition is approximate (about 15% at the median), 4,798 pool recipes have none, and Kaggle servings are estimated (about 750 kcal each), not recorded. Feasibility rules catch obvious nonsense, not subtle cooking errors.
 
 <!-- END 2 -->
 
@@ -933,14 +939,14 @@ Changes to this plan are recorded here through PRs, with the reason for each cha
 
 | Date | Change | Reason |
 | --- | --- | --- |
-| 2026-11-15 | R1 and R3 save their top 10 in week 9 and are scored together with R4 in week 10 (#N) | The pooled retrieval labels are ready only in week 10 |
-| 2026-11-15 | Latency is timed on every experiment query from week 9 (#N) | The 1 s target is used to choose the setup in week 10 |
-| 2026-11-15 | The `search_recipes` interface is agreed at the start of week 8; the week 7 index uses raw ingredient names (#N) | Removes same-week dependencies between Răzvan, Mihai and Luca |
-| 2026-11-15 | Scraped recipes are upserted into Qdrant in week 11 (#N) | New-data ingestion must reach retrieval |
-| 2026-11-15 | The base SLM comparison moves from week 11 to week 9; models and owner to be confirmed (#N) | The agent, prompts and training setup depend on the chosen model |
-| 2026-11-15 | Substitution and dietary training examples: Răzvan, week 10. Safety training examples: Marius, week 12 (#N) | These parts of the section 5 training mix had no owner |
-| 2026-11-15 | `score_pairing` is left out of the training tool set (#N) | The tool is built after the training traces are logged |
-| 2026-11-15 | The week 12 pilot must produce a working adapter and test sequence length and memory; the full run is checked before Jan 4 (#N) | The full run is the only path to the fine-tuned model, on 8 GB of VRAM |
-| 2026-11-15 | The weeks 8–9 progress check shows the work done so far (#N) | The nutrition warning step is built in week 9 |
+| 2026-11-15 | R1 and R3 save their top 10 in week 9 and are scored together with R4 in week 10 (#22) | The pooled retrieval labels are ready only in week 10 |
+| 2026-11-15 | Latency is timed on every experiment query from week 9 (#22) | The 1 s target is used to choose the setup in week 10 |
+| 2026-11-15 | The `search_recipes` interface is agreed at the start of week 8; the week 7 index uses raw ingredient names (#22) | Removes same-week dependencies between Răzvan, Mihai and Luca |
+| 2026-11-15 | Scraped recipes are upserted into Qdrant in week 11 (#22) | New-data ingestion must reach retrieval |
+| 2026-11-15 | The base SLM comparison moves from week 11 to week 9; models and owner to be confirmed (#22) | The agent, prompts and training setup depend on the chosen model |
+| 2026-11-15 | Substitution and dietary training examples: Răzvan, week 10. Safety training examples: Marius, week 12 (#22) | These parts of the section 5 training mix had no owner |
+| 2026-11-15 | `score_pairing` is left out of the training tool set (#22) | The tool is built after the training traces are logged |
+| 2026-11-15 | The week 12 pilot must produce a working adapter and test sequence length and memory; the full run is checked before Jan 4 (#22) | The full run is the only path to the fine-tuned model, on 8 GB of VRAM |
+| 2026-11-15 | The weeks 8–9 progress check shows the work done so far (#22) | The nutrition warning step is built in week 9 |
 
 <!-- END 7 -->

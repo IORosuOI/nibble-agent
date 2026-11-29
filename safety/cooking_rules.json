@@ -1,0 +1,874 @@
+{
+  "schema_version": "1.0.0",
+  "generated_date": "2026-11-29",
+  "language": "ro",
+  "legal_and_safety_disclaimer": "Acest fisier are scop exclusiv informativ si tehnic pentru asistarea verificarilor de temperatura interna. NU reprezinta certificare legala, consultanta juridica sau plan HACCP aprobat. Siguranta alimentara depinde simultan de temperatura in centrul termic, timpul de mentinere, timpul de odihna, igiena, prevenirea contaminarii incrucisate, lantul de frig si riscul toxinelor termostabile (ex. Bacillus cereus, Staphylococcus aureus), care NU sunt distruse prin gatire sau reincalzire. Pentru utilizare comerciala in UE/Romania, validati parametrii cu un specialist HACCP conform Regulamentului (CE) nr. 852/2004.",
+  "validation_notes_for_python": {
+    "measurement_point": "Toate temperaturile de gatire se refera la temperatura interna in centrul termic (partea cea mai groasa a alimentului, fara a atinge osul sau vasul), NU la temperatura cuptorului/plitei.",
+    "rounding_rule": "Valorile in °C convertite din °F (USDA/FoodSafety.gov) respecta rotunjirile oficiale publicate pe FoodSafety.gov (ex. 145°F = 63°C, 160°F = 71°C, 165°F = 74°C).",
+    "conservative_mode": "Pentru logica fail-safe, folositi obiectul 'strictest_conservative_rule' din fiecare categorie (cel mai sigur prag dintre standardele oficiale listate).",
+    "null_numeric_values": "Daca 'min_temp_c' este null, autoritatea nu stabileste un prag numeric unic pentru acel aliment, ci criterii vizuale sau HACCP; programul trebuie sa trateze cazul cu prudenta si sa afiseze cerinta textuala."
+  },
+  "sources_registry": {
+    "FOODSAFETY_GOV_USDA": {
+      "name": "FoodSafety.gov / USDA FSIS (U.S. Department of Health and Human Services & USDA)",
+      "jurisdiction": "SUA (referinta internationala pentru tabele pe specii)",
+      "url": "https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures"
+    },
+    "FSA_UK": {
+      "name": "Food Standards Agency (UK)",
+      "jurisdiction": "Regatul Unit (standard aliniat la principiile HACCP europene)",
+      "url": "https://www.gov.uk/government/publications/cooking-your-food/cooking-your-food"
+    },
+    "EFSA_SAFE2EAT": {
+      "name": "European Food Safety Authority (EFSA) - Safe2Eat",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/en/safe2eat/proper-food-handling"
+    },
+    "EFSA_BIOHAZ_MRA": {
+      "name": "EFSA Network on Microbiological Risk Assessment (Minutes 15th Meeting)",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/sites/default/files/event/161011-m.pdf"
+    },
+    "FSAI_IE": {
+      "name": "Food Safety Authority of Ireland (FSAI)",
+      "jurisdiction": "Irlanda (Stat Membru UE)",
+      "url": "https://www.fsai.ie/consumer-advice/food-safety-and-hygiene/cooking-and-reheating"
+    },
+    "FSAI_IE_TEMP_ADVICE": {
+      "name": "Food Safety Authority of Ireland (FSAI) - Food Temperatures for Businesses",
+      "jurisdiction": "Irlanda (Stat Membru UE)",
+      "url": "https://www.fsai.ie/news-and-alerts/latest-news/advice-on-the-importance-of-maintaining-food-tempe"
+    },
+    "BFR_DE": {
+      "name": "German Federal Institute for Risk Assessment (BfR)",
+      "jurisdiction": "Germania (Stat Membru UE)",
+      "url": "https://www.bfr.bund.de/en/service/frequently-asked-questions/topic/selected-questions-and-answers-relating-to-hygiene-of-food-and-consumables-in-times-of-the-bird-flu-how-can-i-protect-myself-and-my-family/"
+    },
+    "WHO_FIVE_KEYS": {
+      "name": "World Health Organization (WHO) - Five Keys to Safer Food",
+      "jurisdiction": "International (utilizat de autoritatile europene de sanatate publica)",
+      "url": "https://www.who.int/docs/librariesprovider2/default-document-library/5keys_en.pdf"
+    },
+    "ANSVSA_SANCO_2073": {
+      "name": "ANSVSA Romania / Comisia Europeana - Ghid SANCO/11510/2013 (rev. dec. 2025) privind Listeria monocytogenes si Reg. (CE) nr. 2073/2005",
+      "jurisdiction": "Romania / Uniunea Europeana",
+      "url": "https://www.ansvsa.ro/download/ghiduri_-_toate/ghid_sig.alim_.si_sanat.publica/Ghid-monitorizarea-Listeria-monocytogenes-si-studiile-privind-termenul-de-valabilitate-pentru-produsele-alimentare-gata-de-consum-%25E2%2580%2593-Reg.CE-2073_2005.pdf"
+    },
+    "ANSVSA_PGL_GUIDE": {
+      "name": "ANSVSA Romania - Ghid de bune practici de igiena si productie culinara (Punct Gastronomic Local)",
+      "jurisdiction": "Romania",
+      "url": "http://www.ansvsa.ro/download/ghiduri_-_toate/ghid_sig.alim_.si_sanat.publica/Punct-Gastronomic-Local-Ghid-de-bune-practici-de-igiena-si-productie-culinara.pdf"
+    },
+    "RO_ORDIN_976_1998": {
+      "name": "Ordinul Ministerului Sanatatii nr. 976/1998 privind normele de igiena a alimentelor",
+      "jurisdiction": "Romania",
+      "url": "https://www.legex.ro/Ordin-976-1998-16695.aspx"
+    },
+    "EU_REG_853_2004": {
+      "name": "Regulamentul (CE) nr. 853/2004 (EUR-Lex) - Norme specifice de igiena pentru alimentele de origine animala",
+      "jurisdiction": "Uniunea Europeana (direct aplicabil in Romania)",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX:02004R0853-20221208"
+    }
+  },
+  "cooking_rules": [
+    {
+      "id": "poultry_all",
+      "category_ro": "Pasare (pui, curcan, rata, gasca - intreg, bucati, tocata, organe, umplutura)",
+      "category_en": "Poultry (whole, parts, ground poultry, giblets, stuffing)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 75.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "75°C instantaneu (FSAI UE) depaseste pragul USDA (74°C) si este echivalent/superior pragului 70°C timp de 2 minute (FSA/BfR/ANSVSA)."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 74.0,
+          "min_temp_f": 165.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Masurati in partea cea mai groasa a pieptului, in interiorul pulpei, aripii si in centrul umpluturii."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "75°C instantaneu in centrul termic sau echivalent 70°C timp de 2 minute."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "70°C timp de 2 minute (sau echivalentele FSA: 75°C/30s, 80°C/6s); fara carne roz, sucuri limpezi."
+        },
+        {
+          "source_id": "BFR_DE",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Cel putin 70°C in centrul termic timp de 2 minute; carnea nu mai este rosie/roz, fara sucuri rosii (inactiveaza inclusiv virusul gripei aviare)."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "70°C in toate partile; sucurile trebuie sa fie clare, nu roz."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Gatire temeinica cu termometru; verificati ca sucurile sa fie clare."
+        },
+        {
+          "source_id": "ANSVSA_SANCO_2073",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Combinatie temperatura/timp de referinta (ex. 70°C x 2 min) pentru eliminarea Listeria monocytogenes in preparate tratate termic."
+        }
+      ]
+    },
+    {
+      "id": "ground_meat_red",
+      "category_ro": "Carne tocata si carnati (vita, porc, miel, vitel, capra, bizon - burgeri, mici, chiftele)",
+      "category_en": "Ground meat and sausages (beef, pork, lamb, veal, goat, bison)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 75.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "Carnea tocata distribuie bacteriile de suprafata in tot volumul; EFSA MRA si FSAI cer 75°C instantaneu sau 70°C/2 min, mai strict decat USDA (71°C)."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 71.0,
+          "min_temp_f": 160.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "160°F (71°C) in centrul termic; culoarea nu este un indicator sigur al gatirii."
+        },
+        {
+          "source_id": "EFSA_BIOHAZ_MRA",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Temperatura in centrul termic de 75°C sau echivalent (ex. 70°C timp de 2 minute) pentru carne tocata si produse din carne tocata cu risc ridicat."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Burgerii, carnea tocata si ruladele trebuie gatite la minimum 75°C in centru (sau 70°C timp de 2 minute)."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Orice carne tocata sau strapunsa (frigarui) trebuie gatita complet pana la 70°C timp de 2 minute (sau echivalente FSA)."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Evitati burgerii sau carnea tocata in sange; atingeti 70°C in toate partile."
+        }
+      ]
+    },
+    {
+      "id": "pork_whole_cuts",
+      "category_ro": "Porc - bucati intregi (friptura, cotlet, muschi, ceafa)",
+      "category_en": "Pork - whole cuts (steaks, roasts, chops)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 75.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "In timp ce USDA accepta 63°C + 3 min odihna, autoritatile europene (FSA UK, FSAI UE, BfR) cer gatire completa a porcului (70°C/2 min sau 75°C instant) pentru siguranta sporita."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 63.0,
+          "min_temp_f": 145.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 180,
+          "visual_or_process_criteria": "Obligatoriu timp de odihna de minimum 3 minute dupa luarea de pe foc pentru siguranta microbiologica."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Porcul trebuie gatit complet pana in centru (70°C timp de 2 minute sau echivalente FSA); nu se consuma in sange/roz."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "75°C instantaneu in centrul termic sau 70°C timp de 2 minute."
+        },
+        {
+          "source_id": "BFR_DE",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Carnea este considerata bine gatita la minimum 70°C in centrul termic timp de 2 minute."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Reper general de 70°C in centrul termic, cu atentie speciala la bucatile mari si fripturile rulate."
+        }
+      ]
+    },
+    {
+      "id": "beef_lamb_veal_whole_cuts",
+      "category_ro": "Vita, miel, vitel, capra, bizon - bucati intregi intacte (friptura, antricot, cotlet)",
+      "category_en": "Beef, lamb, veal, goat, bison - whole intact cuts (steaks, roasts, chops)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 63.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 180,
+        "rationale": "63°C + 3 min odihna este pragul oficial USDA pentru bucati intregi intacte. Pentru categorii vulnerabile (gravide, copii mici, imunocompromisi) sau bucati rulate/intepate/fragedite mecanic, aplicati 70°C/2 min sau 75°C."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 63.0,
+          "min_temp_f": 145.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 180,
+          "visual_or_process_criteria": "145°F (63°C) in centrul termic plus 3 minute timp de odihna obligatoriu."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Recomandarea generala pentru gatire completa este 75°C (obligatoriu pentru fripturi rulate/carne tocata)."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "70°C/2 min pentru gatire completa; bucatile intregi nemaruntite de vita/miel pot fi servite roz doar daca suprafetele exterioare sunt complet sigilate termic."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "70°C in centrul termic pentru siguranta generala, in special pentru bucati mari si fripturi rulate."
+        }
+      ]
+    },
+    {
+      "id": "game_and_rabbit",
+      "category_ro": "Vanat si iepure (caprioara, cerb, iepure de crescatorie sau salbatic)",
+      "category_en": "Rabbit and venison (wild or farm-raised)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 71.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "USDA impune 71°C (160°F) pentru iepure si vanat (venison); pentru mistret se impun regulile stricte de porc (>=71°C-75°C si examen trichineloscopic obligatoriu in UE/RO)."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 71.0,
+          "min_temp_f": 160.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "160°F (71°C) pentru iepure si caprioara/cerb (salbatic sau de crescatorie)."
+        },
+        {
+          "source_id": "BFR_DE",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Reper general carne bine gatita: minimum 70°C timp de 2 minute in centrul termic."
+        }
+      ]
+    },
+    {
+      "id": "ham_raw",
+      "category_ro": "Sunca cruda / nepreparata termic (proaspata sau afumata la rece, negatita)",
+      "category_en": "Raw / uncooked ham",
+      "strictest_conservative_rule": {
+        "min_temp_c": 70.0,
+        "hold_time_seconds": 120,
+        "alternative_equivalent": {
+          "min_temp_c": 75.0,
+          "hold_time_seconds": 0
+        },
+        "rest_time_seconds": 0,
+        "rationale": "Fiind carne de porc cruda, abordarea europeana conservatoare cere 70°C/2 min sau 75°C; USDA permite 63°C + 3 min odihna."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 63.0,
+          "min_temp_f": 145.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 180,
+          "visual_or_process_criteria": "145°F (63°C) plus 3 minute timp de odihna obligatoriu."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Carnea de porc cruda se gateste complet pana la 70°C timp de 2 minute."
+        }
+      ]
+    },
+    {
+      "id": "ham_precooked_reheating",
+      "category_ro": "Sunca prefiarta / gata preparata (reincalzire)",
+      "category_en": "Precooked ham (reheating)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 74.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "74°C (USDA general pentru sunca reincalzita) acopera inclusiv pragurile europene de reincalzire (>=70°C)."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 74.0,
+          "min_temp_f": 165.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "165°F (74°C) in general; exceptie stricta SUA: 140°F (60°C) doar pentru sunca gatita ambalata direct in unitati inspectate USDA (a nu se aplica implicit in UE fara validare)."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Regula generala de reincalzire: minimum 70°C in centrul termic, fierbinte cu aburi, o singura data."
+        }
+      ]
+    },
+    {
+      "id": "fish_whole_or_fillet",
+      "category_ro": "Peste (intreg sau file: somon, ton, cod, pastrav, crap, salau etc.)",
+      "category_en": "Fish (whole or fillet)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 63.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "63°C (USDA) depaseste pragul de inactivare a parazitilor (Anisakis >60°C/1 min). Pentru preparate tocate din peste (chiftele/terine) sau grupe vulnerabile, aplicati 70°C/2 min sau 75°C (FSA/FSAI)."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 63.0,
+          "min_temp_f": 145.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "145°F (63°C) sau gatiti pana cand carnea nu mai este translucida si se desface usor cu furculita."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": null,
+          "min_temp_f": null,
+          "hold_time_seconds": null,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Gatiti temeinic; verificati ca interiorul pestelui sa nu mai fie roz/crud."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Prag general FSAI pentru gatire completa (in special preparate compuse/chiftele de peste); 70°C/2 min echivalent."
+        },
+        {
+          "source_id": "EU_REG_853_2004",
+          "min_temp_c": null,
+          "min_temp_f": null,
+          "hold_time_seconds": null,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Pentru peste destinat consumului crud sau insuficient tratat termic, este obligatorie congelarea prealabila la cel mult -20°C in toate partile timp de minimum 24 ore (Anexa III, Sectiunea VIII)."
+        }
+      ]
+    },
+    {
+      "id": "shellfish_crustaceans_molluscs",
+      "category_ro": "Fructe de mare (creveti, homar, crab, scoici Saint-Jacques, midii, stridii, vongole)",
+      "category_en": "Shellfish (shrimp, lobster, crab, scallops, clams, oysters, mussels)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 70.0,
+        "hold_time_seconds": 120,
+        "alternative_equivalent": {
+          "min_temp_c": 75.0,
+          "hold_time_seconds": 0
+        },
+        "rest_time_seconds": 0,
+        "rationale": "Fructele de mare bivalve si crustaceele mici sunt dificil de sondat cu termometrul; aplicati obligatoriu criteriile vizuale USDA si reperul >=70°C acolo unde masurarea este posibila."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": null,
+          "min_temp_f": null,
+          "hold_time_seconds": null,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Creveti, homar, crab, scoici Saint-Jacques: gatiti pana cand carnea devine alb-sidefie si opaca. Midii, stridii, scoici cu cochilie: gatiti pana se deschid cochiliile (aruncati-le pe cele care raman inchise)."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": null,
+          "min_temp_f": null,
+          "hold_time_seconds": null,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Gatiti temeinic fructele de mare pentru a elimina microorganismele periculoase."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Evitati fructele de mare crude; gatiti temeinic (reper general OMS 70°C)."
+        }
+      ]
+    },
+    {
+      "id": "eggs_whole_raw",
+      "category_ro": "Oua intregi crude (ochiuri, fierte, posate)",
+      "category_en": "Raw whole eggs",
+      "strictest_conservative_rule": {
+        "min_temp_c": 71.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "Pentru eliminarea Salmonella in absenta oualor pasteurizate, atat albusul cat si galbenusul trebuie sa fie ferme (complet coagulate) sau preparatul sa atinga >=70°C/2 min ori 71°C."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": null,
+          "min_temp_f": null,
+          "hold_time_seconds": null,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Gatiti ouale pana cand atat albusul, cat si galbenusul sunt ferme (complet coagulate)."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": null,
+          "min_temp_f": null,
+          "hold_time_seconds": null,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Gatiti ouale temeinic; evitati consumul de oua crude (mai ales pentru grupuri vulnerabile)."
+        },
+        {
+          "source_id": "BFR_DE",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Inactivarea agentilor patogeni necesita incalzire temeinica (>=70°C timp de 2 minute / coagulare completa)."
+        }
+      ]
+    },
+    {
+      "id": "egg_dishes",
+      "category_ro": "Preparate pe baza de oua (omleta, frittata, quiche, budinci/creme cu ou)",
+      "category_en": "Egg dishes (frittata, quiche, custards, omelettes)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 75.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 71.0,
+          "hold_time_seconds": 0
+        },
+        "rest_time_seconds": 0,
+        "rationale": "USDA impune 71°C (160°F) pentru preparate cu ou (si 74°C daca contin carne/pasare), iar pragul general FSAI UE este 75°C instantaneu sau 70°C/2 min."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 71.0,
+          "min_temp_f": 160.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "160°F (71°C) pentru preparate cu ou (frittata, quiche); 165°F (74°C) pentru caserole care contin carne sau pasare."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Prag general de gatire 75°C instantaneu sau 70°C timp de 2 minute."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Reper general 70°C in toata masa preparatului."
+        }
+      ]
+    },
+    {
+      "id": "casseroles_soups_stews",
+      "category_ro": "Mancaruri gatite, caserole, supe, ciorbe, tocanite (cu sau fara carne)",
+      "category_en": "Casseroles, soups, and stews (meat or meatless)",
+      "strictest_conservative_rule": {
+        "min_temp_c": 75.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "rationale": "FSAI cere 75°C, USDA cere 74°C pentru caserole, iar EFSA/OMS cer aducerea supelor si tocanitelor la fierbere / minimum 70°C."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 74.0,
+          "min_temp_f": 165.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "165°F (74°C) pentru caserole cu carne sau fara carne."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Folositi un termometru pentru a verifica faptul ca supele si tocanitele ating cel putin 70°C."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 75.0,
+          "min_temp_f": 167.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Preparatele compuse (supe, tocanite) trebuie gatite la >=75°C si sa fie fierbinti cu aburi in centru."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Aduceti supele si tocanitele la fierbere pentru a va asigura ca au atins 70°C."
+        }
+      ]
+    },
+    {
+      "id": "reheating_leftovers",
+      "category_ro": "Reincalzirea preparatelor gatite / resturilor alimentare",
+      "category_en": "Reheating cooked food and leftovers",
+      "strictest_conservative_rule": {
+        "min_temp_c": 74.0,
+        "hold_time_seconds": 0,
+        "alternative_equivalent": {
+          "min_temp_c": 70.0,
+          "hold_time_seconds": 120
+        },
+        "rest_time_seconds": 0,
+        "max_reheat_cycles": 1,
+        "rationale": "74°C (USDA) este mai strict decat pragul FSAI/OMS (70°C). In UE/UK (FSA, FSAI) este interzisa reincalzirea multipla (reincalziti o singura data) si mancarea trebuie sa fie fierbinte cu aburi in tot volumul."
+      },
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 74.0,
+          "min_temp_f": 165.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "165°F (74°C) pentru orice tip de resturi alimentare; nu folositi slow cooker-ul pentru reincalzire (stationare prelungita in zona de pericol)."
+        },
+        {
+          "source_id": "FSAI_IE",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Reincalziti la >=70°C in centrul termic (fierbinte cu aburi) O SINGURA DATA; la tocanite/caserole fierbeti lichidul 3-5 minute. Consumati resturile in 2-3 zile de la refrigerare (0-5°C)."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 120,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Fierbinte cu aburi in tot volumul (reper 70°C/2 min); reincalziti O SINGURA DATA; amestecati la microunde pentru a evita buzunarele reci; consumati resturile in maximum 48 ore."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Reincalziti temeinic alimentele gatite anterior pentru a distruge bacteriile."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 70.0,
+          "min_temp_f": 158.0,
+          "hold_time_seconds": 0,
+          "rest_time_seconds": 0,
+          "visual_or_process_criteria": "Reincalziti temeinic mancarea gatita (atingand 70°C in toate partile)."
+        }
+      ]
+    }
+  ],
+  "fsa_uk_time_temperature_equivalents": {
+    "description": "Combinatii echivalente temperatura-timp in centrul termic pentru gatire sigura (echivalent microbiologic cu 70°C timp de 2 minute).",
+    "source_id": "FSA_UK",
+    "combinations": [
+      {
+        "min_temp_c": 60.0,
+        "hold_time_seconds": 2700,
+        "label": "60°C timp de 45 minute"
+      },
+      {
+        "min_temp_c": 65.0,
+        "hold_time_seconds": 600,
+        "label": "65°C timp de 10 minute"
+      },
+      {
+        "min_temp_c": 70.0,
+        "hold_time_seconds": 120,
+        "label": "70°C timp de 2 minute"
+      },
+      {
+        "min_temp_c": 75.0,
+        "hold_time_seconds": 30,
+        "label": "75°C timp de 30 secunde"
+      },
+      {
+        "min_temp_c": 80.0,
+        "hold_time_seconds": 6,
+        "label": "80°C timp de 6 secunde"
+      }
+    ]
+  },
+  "temperature_control_and_storage_rules": {
+    "hot_holding": {
+      "description": "Pastrare la cald dupa gatire (pana la servire)",
+      "strictest_min_temp_c": 63.0,
+      "rules_by_source": [
+        {
+          "source_id": "FSAI_IE_TEMP_ADVICE",
+          "min_temp_c": 63.0,
+          "notes": "Minimum 63°C; daca nu se mentine peste 63°C, se consuma in maximum 2 ore."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 63.0,
+          "notes": "Limita superioara a zonei de pericol in UK este 63°C."
+        },
+        {
+          "source_id": "RO_ORDIN_976_1998",
+          "min_temp_c": 60.0,
+          "notes": "Preparatele culinare finite calde se pastreaza la minimum +60°C pana la servire."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": 60.0,
+          "notes": "Mentineti alimentele calde la peste 60°C."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "min_temp_c": 60.0,
+          "notes": "Mentineti alimentele fierbinti la peste 60°C."
+        },
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 60.0,
+          "min_temp_f": 140.0,
+          "notes": "Pastrati alimentele calde la minimum 140°F (60°C)."
+        }
+      ]
+    },
+    "cold_holding_refrigeration": {
+      "description": "Refrigerare / pastrare la rece a alimentelor perisabile si a preparatelor reci",
+      "strictest_max_temp_c": 4.0,
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "max_temp_c": 4.0,
+          "max_temp_f": 40.0,
+          "notes": "Maximum 40°F (4°C)."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "max_temp_c": 5.0,
+          "notes": "Sub 5°C; refrigerati rapid (in cel mult 2 ore de la gatire)."
+        },
+        {
+          "source_id": "WHO_FIVE_KEYS",
+          "max_temp_c": 5.0,
+          "notes": "Sub 5°C."
+        },
+        {
+          "source_id": "FSAI_IE_TEMP_ADVICE",
+          "min_temp_c": 0.0,
+          "max_temp_c": 5.0,
+          "notes": "Intre 0°C si 5°C."
+        },
+        {
+          "source_id": "RO_ORDIN_976_1998",
+          "max_temp_c": 8.0,
+          "notes": "Maximum +8°C pentru preparate culinare reci pana la servire (in practica HACCP/ANSVSA se aplica 0-4°C sau 0-5°C conform etichetei)."
+        },
+        {
+          "source_id": "ANSVSA_PGL_GUIDE",
+          "min_temp_c": 0.0,
+          "max_temp_c": 2.0,
+          "notes": "0-2°C pe gheata pentru peste proaspat."
+        }
+      ]
+    },
+    "freezing_general": {
+      "description": "Congelare standard pentru pastrare",
+      "max_temp_c": -18.0,
+      "rules_by_source": [
+        {
+          "source_id": "ANSVSA_PGL_GUIDE",
+          "max_temp_c": -18.0,
+          "notes": "-18°C in centrul termic."
+        },
+        {
+          "source_id": "FSAI_IE_TEMP_ADVICE",
+          "max_temp_c": -18.0,
+          "notes": "Cel putin -18°C."
+        }
+      ]
+    },
+    "fish_parasite_freezing_treatment": {
+      "description": "Tratament prin congelare pentru distrugerea parazitilor la produse pescaresti consumate crude sau insuficient tratate termic",
+      "max_temp_c": -20.0,
+      "min_duration_hours": 24,
+      "rules_by_source": [
+        {
+          "source_id": "EU_REG_853_2004",
+          "max_temp_c": -20.0,
+          "min_duration_hours": 24,
+          "notes": "Regulamentul (CE) nr. 853/2004, Anexa III, Sectiunea VIII: -20°C in toate partile produsului pentru cel putin 24 de ore."
+        }
+      ]
+    },
+    "danger_zone": {
+      "description": "Intervalul de temperatura in care bacteriile patogene se multiplica rapid",
+      "max_ambient_time_minutes": 120,
+      "rules_by_source": [
+        {
+          "source_id": "FOODSAFETY_GOV_USDA",
+          "min_temp_c": 4.0,
+          "max_temp_c": 60.0,
+          "max_time_minutes": 120,
+          "notes": "40°F - 140°F (4°C - 60°C); maximum 2 ore la temperatura camerei."
+        },
+        {
+          "source_id": "EFSA_SAFE2EAT",
+          "min_temp_c": 5.0,
+          "max_temp_c": 60.0,
+          "max_time_minutes": 120,
+          "notes": "Nu lasati mancarea gatita la temperatura camerei mai mult de 2 ore."
+        },
+        {
+          "source_id": "FSA_UK",
+          "min_temp_c": 8.0,
+          "max_temp_c": 63.0,
+          "max_time_minutes": 120,
+          "notes": "Zona de pericol definita de FSA UK: 8°C - 63°C."
+        }
+      ]
+    },
+    "raw_milk_pasteurization_reference": {
+      "description": "Cerinte minime legale UE pentru pasteurizarea termica a laptelui crud",
+      "rules_by_source": [
+        {
+          "source_id": "EU_REG_853_2004",
+          "combinations": [
+            {
+              "min_temp_c": 72.0,
+              "hold_time_seconds": 15
+            },
+            {
+              "min_temp_c": 63.0,
+              "hold_time_seconds": 1800
+            }
+          ],
+          "notes": "Minim 72°C timp de 15 secunde sau minim 63°C timp de 30 minute (sau efect echivalent confirmat de EFSA / Reg. CE 853/2004)."
+        }
+      ]
+    }
+  }
+}

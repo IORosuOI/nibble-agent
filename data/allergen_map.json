@@ -56,6 +56,31 @@
     "fish sauce": [
       "fish"
     ],
+    "nam pla": [
+      "fish"
+    ],
+    "nuoc mam": [
+      "fish"
+    ],
+    "anchovy paste": [
+      "fish"
+    ],
+    "dashi": [
+      "fish"
+    ],
+    "taramasalata": [
+      "fish",
+      "wheat"
+    ],
+    "shrimp paste": [
+      "crustaceans"
+    ],
+    "prawn cracker": [
+      "crustaceans"
+    ],
+    "clam juice": [
+      "molluscs"
+    ],
     "mayonnaise": [
       "egg"
     ],
@@ -65,12 +90,42 @@
     "aioli": [
       "egg"
     ],
+    "remoulade": [
+      "egg",
+      "mustard"
+    ],
+    "tartar sauce": [
+      "egg",
+      "mustard"
+    ],
+    "thousand island": [
+      "egg"
+    ],
+    "vinaigrette": [
+      "mustard"
+    ],
+    "honey mustard": [
+      "mustard"
+    ],
+    "piccalilli": [
+      "mustard"
+    ],
+    "barbecue sauce": [
+      "mustard"
+    ],
+    "bbq sauce": [
+      "mustard"
+    ],
     "egg noodles": [
       "egg",
       "wheat"
     ],
     "caesar dressing": [
       "fish",
+      "egg",
+      "milk"
+    ],
+    "carbonara": [
       "egg",
       "milk"
     ],
@@ -82,6 +137,25 @@
       "sesame"
     ],
     "tahini": [
+      "sesame"
+    ],
+    "halva": [
+      "sesame"
+    ],
+    "halvah": [
+      "sesame"
+    ],
+    "baba ganoush": [
+      "sesame"
+    ],
+    "za'atar": [
+      "sesame"
+    ],
+    "zaatar": [
+      "sesame"
+    ],
+    "dukkah": [
+      "tree_nut",
       "sesame"
     ],
     "nutella": [
@@ -104,8 +178,36 @@
     "praline": [
       "tree_nut"
     ],
+    "nougat": [
+      "egg",
+      "tree_nut"
+    ],
+    "baklava": [
+      "tree_nut",
+      "wheat",
+      "milk"
+    ],
+    "frangipane": [
+      "tree_nut",
+      "egg",
+      "milk",
+      "wheat"
+    ],
     "satay": [
       "peanut"
+    ],
+    "pad thai": [
+      "peanut",
+      "fish"
+    ],
+    "kung pao": [
+      "peanut",
+      "soy"
+    ],
+    "mole": [
+      "peanut",
+      "tree_nut",
+      "sesame"
     ],
     "miso": [
       "soy"
@@ -116,7 +218,36 @@
     "udon": [
       "wheat"
     ],
+    "challah": [
+      "wheat",
+      "egg"
+    ],
     "meringue": [
+      "egg"
+    ],
+    "pavlova": [
+      "egg"
+    ],
+    "sabayon": [
+      "egg",
+      "sulphites"
+    ],
+    "zabaglione": [
+      "egg",
+      "sulphites"
+    ],
+    "quiche": [
+      "egg",
+      "milk",
+      "wheat"
+    ],
+    "frittata": [
+      "egg"
+    ],
+    "omelette": [
+      "egg"
+    ],
+    "omelet": [
       "egg"
     ],
     "custard": [
@@ -127,9 +258,34 @@
       "milk",
       "egg"
     ],
+    "lemon curd": [
+      "egg",
+      "milk"
+    ],
     "hollandaise": [
       "milk",
       "egg"
+    ],
+    "bearnaise": [
+      "milk",
+      "egg"
+    ],
+    "bechamel": [
+      "milk",
+      "wheat"
+    ],
+    "mornay": [
+      "milk",
+      "wheat"
+    ],
+    "alfredo": [
+      "milk"
+    ],
+    "tzatziki": [
+      "milk"
+    ],
+    "dulce de leche": [
+      "milk"
     ],
     "milk chocolate": [
       "milk"
@@ -156,6 +312,46 @@
     "bouillon": [
       "celery"
     ],
+    "vegetable stock": [
+      "celery"
+    ],
+    "vegetable broth": [
+      "celery"
+    ],
+    "chicken stock": [
+      "celery"
+    ],
+    "chicken broth": [
+      "celery"
+    ],
+    "beef stock": [
+      "celery"
+    ],
+    "beef broth": [
+      "celery"
+    ],
+    "soup base": [
+      "celery"
+    ],
+    "stock pot": [
+      "celery"
+    ],
+    "mirepoix": [
+      "celery"
+    ],
+    "soffritto": [
+      "celery"
+    ],
+    "holy trinity": [
+      "celery"
+    ],
+    "seasoned salt": [
+      "celery"
+    ],
+    "old bay": [
+      "celery",
+      "mustard"
+    ],
     "curry powder": [
       "mustard"
     ]
@@ -163,6 +359,13 @@
   "keywords": {
     "milk": [
       "milk",
+      "whole milk",
+      "skim milk",
+      "skimmed milk",
+      "milk powder",
+      "dried milk",
+      "milk protein",
+      "milk solid",
       "butter",
       "buttermilk",
       "cream",
@@ -188,11 +391,22 @@
       "gorgonzola",
       "paneer",
       "queso",
+      "quark",
+      "fromage frais",
+      "curd",
       "yogurt",
       "yoghurt",
       "kefir",
       "whey",
+      "whey protein",
+      "whey powder",
       "casein",
+      "caseinate",
+      "sodium caseinate",
+      "calcium caseinate",
+      "potassium caseinate",
+      "lactalbumin",
+      "lactoglobulin",
       "ghee",
       "lactose",
       "creme fraiche",
@@ -205,7 +419,17 @@
       "egg",
       "egg white",
       "egg yolk",
-      "albumen"
+      "egg powder",
+      "dried egg",
+      "liquid egg",
+      "powdered egg",
+      "meringue powder",
+      "albumen",
+      "albumin",
+      "ovalbumin",
+      "ovomucoid",
+      "ovotransferrin",
+      "lysozyme"
     ],
     "fish": [
       "fish",
@@ -231,6 +455,8 @@
       "perch",
       "grouper",
       "eel",
+      "bonito",
+      "katsuobushi",
       "caviar",
       "roe",
       "surimi"
@@ -238,40 +464,86 @@
     "shellfish": [],
     "tree_nut": [
       "almond",
+      "almond flour",
+      "almond milk",
+      "almond butter",
+      "almond extract",
       "walnut",
       "pecan",
       "cashew",
+      "cashew butter",
+      "cashew milk",
       "pistachio",
       "hazelnut",
       "filbert",
       "macadamia",
       "brazil nut",
       "pine nut",
+      "pine kernel",
+      "pignoli",
       "chestnut",
       "nuts",
       "nut"
     ],
     "peanut": [
       "peanut",
-      "groundnut"
+      "peanut butter",
+      "peanut oil",
+      "peanut flour",
+      "peanut meal",
+      "peanut protein",
+      "groundnut",
+      "arachis",
+      "arachis oil",
+      "earthnut",
+      "monkey nut",
+      "goober",
+      "mandelonas"
     ],
     "soy": [
       "soy",
       "soya",
       "soybean",
+      "soybean oil",
+      "soy oil",
+      "soy lecithin",
+      "soya lecithin",
+      "soy protein",
+      "soya protein",
+      "soy flour",
+      "soya flour",
+      "soy milk",
+      "soya milk",
+      "textured vegetable protein",
+      "tvp",
+      "textured soy protein",
       "edamame",
       "tofu",
+      "bean curd",
       "tempeh",
       "natto",
-      "shoyu"
+      "shoyu",
+      "okara",
+      "yuba",
+      "kinako"
     ],
     "sesame": [
       "sesame",
+      "sesame seed",
+      "sesame oil",
+      "sesame paste",
       "benne",
-      "gomasio"
+      "gomasio",
+      "simsim",
+      "til"
     ],
     "wheat": [
       "wheat",
+      "vital wheat gluten",
+      "wheat starch",
+      "wheat germ",
+      "wheat bran",
+      "hydrolyzed wheat protein",
       "spelt",
       "kamut",
       "khorasan",
@@ -344,12 +616,18 @@
     ],
     "gluten": [
       "gluten",
+      "vital wheat gluten",
       "oat",
       "oatmeal",
+      "rolled oats",
+      "oat bran",
       "granola",
       "muesli",
       "barley",
+      "barley malt",
+      "malt extract",
       "rye",
+      "rye flour",
       "malt",
       "beer",
       "ale",
@@ -363,6 +641,9 @@
     "crustaceans": [
       "shrimp",
       "prawn",
+      "king prawn",
+      "tiger prawn",
+      "scampi",
       "crab",
       "lobster",
       "crayfish",
@@ -377,41 +658,85 @@
       "scallop",
       "squid",
       "calamari",
+      "cuttlefish",
       "octopus",
       "abalone",
       "escargot",
       "snail",
       "cockle",
-      "whelk"
+      "whelk",
+      "periwinkle"
     ],
     "celery": [
       "celery",
       "celeriac",
       "celery seed",
-      "celery salt"
+      "celery salt",
+      "celery leaf",
+      "celery leaves",
+      "celery stalk",
+      "celery stick",
+      "celery rib",
+      "celery root",
+      "celery powder",
+      "celery juice",
+      "celery extract",
+      "celery oleoresin"
     ],
     "mustard": [
       "mustard",
       "mustard seed",
-      "dijon"
+      "mustard powder",
+      "mustard flour",
+      "mustard green",
+      "mustard greens",
+      "mustard oil",
+      "yellow mustard",
+      "brown mustard",
+      "wholegrain mustard",
+      "whole grain mustard",
+      "english mustard",
+      "french mustard",
+      "dijon",
+      "sinapis",
+      "brassica juncea"
     ],
     "lupin": [
       "lupin",
       "lupine",
-      "lupini"
+      "lupini",
+      "lupin flour",
+      "lupine flour",
+      "lupin bean",
+      "lupini bean",
+      "lupin seed",
+      "lupin protein"
     ],
     "sulphites": [
       "sulphite",
       "sulfite",
       "sulphur dioxide",
       "sulfur dioxide",
+      "metabisulphite",
+      "metabisulfite",
+      "sodium metabisulphite",
+      "potassium metabisulphite",
+      "bisulphite",
+      "bisulfite",
       "wine",
+      "white wine",
+      "red wine",
+      "sparkling wine",
+      "champagne",
+      "prosecco",
       "sherry",
       "vermouth",
       "marsala",
       "dried apricot",
       "dried fruit",
-      "golden raisin"
+      "dried mango",
+      "golden raisin",
+      "sultana"
     ]
   },
   "not_allergen": {
@@ -478,6 +803,9 @@
     "soy milk": [
       "milk"
     ],
+    "soya milk": [
+      "milk"
+    ],
     "oat milk": [
       "milk"
     ],
@@ -486,6 +814,15 @@
     ],
     "cashew milk": [
       "milk"
+    ],
+    "sunflower lecithin": [
+      "soy"
+    ],
+    "rapeseed lecithin": [
+      "soy"
+    ],
+    "canola lecithin": [
+      "soy"
     ],
     "water chestnut": [
       "tree_nut"

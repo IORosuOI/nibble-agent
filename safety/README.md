@@ -15,8 +15,8 @@ poisonous_inedible_blocklist.json - large
 How to run the tests locally (in .. directory)
 for check_safety.py:
 python -m unittest -v tests/test_check_safety.py
-OR
-pytest -v tests/test_check_safety.py
-if you have pytest installed
+
+for allergens.py:
+python -m unittest -v tests/test_allergens_v2.py
 
 Owner: Marius

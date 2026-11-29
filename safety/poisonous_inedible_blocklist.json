@@ -1,0 +1,3054 @@
+{
+  "schema_version": "1.0.0",
+  "database_name": "poisonous_inedible_blocklist",
+  "generated_date": "2026-11-29",
+  "last_verification_date": "2026-11-29",
+  "legal_and_safety_disclaimer": "Aceasta baza de date are scop tehnic si informativ pentru filtrarea automata a retetelor generate de LLM-uri (guardrail). NU este exhaustiva si NU constituie certificare legala, aviz sanitar-veterinar sau plan HACCP aprobat. Absenta unui ingredient din acest blocklist NU garanteaza ca ingredientul este comestibil sau sigur (aplicati o strategie hibrida: allowlist de ingrediente verificate + blocklist de pericole + fallback pe UNKNOWN). Pentru utilizare comerciala sau publica, consultati un specialist in siguranta alimentara si un jurist (Regulamentul (CE) nr. 178/2002 si Regulamentul (CE) nr. 852/2004).",
+  "decision_engine_specification": {
+    "states": {
+      "PASS": "The recipe satisfies the relevant checks (no prohibited items, all conditional processing rules verified, no food-safety hazards detected).",
+      "WARN": "The recipe is usable, but requires a visible warning to the user (e.g., vulnerable groups, dose limits, mandatory verification).",
+      "BLOCK": "The recipe contains an identified safety violation (prohibited ingredient, unfulfilled mandatory detoxification/cooking step, or confirmed food-safety hazard).",
+      "UNKNOWN": "There is insufficient information to establish safety (e.g., unrecognized ingredient not on allowlist, ambiguous species, missing storage/processing evidence)."
+    },
+    "severity_precedence": [
+      "BLOCK",
+      "UNKNOWN",
+      "WARN",
+      "PASS"
+    ],
+    "category_behaviours": {
+      "prohibited_ingredients": "Always BLOCK",
+      "conditionally_unsafe_ingredients": "BLOCK unless validated preparation requirements are satisfied (may emit WARN where residual/population risk exists)",
+      "food_safety_hazards": "BLOCK or UNKNOWN depending on the evidence"
+    }
+  },
+  "sources_registry": {
+    "WHO_NATURAL_TOXINS_2023": {
+      "organization": "World Health Organization (WHO)",
+      "title": "Natural toxins in food - Fact Sheet",
+      "jurisdiction": "International",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+      "publication_date": "2023-03-10",
+      "last_verification_date": "2026-11-29"
+    },
+    "WHO_MYCOTOXINS_2023": {
+      "organization": "World Health Organization (WHO)",
+      "title": "Mycotoxins - Fact Sheet",
+      "jurisdiction": "International",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/mycotoxins",
+      "publication_date": "2023-10-02",
+      "last_verification_date": "2026-11-29"
+    },
+    "FDA_BAD_BUG_BOOK_2ND_ED": {
+      "organization": "U.S. Food and Drug Administration (FDA)",
+      "title": "Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+      "jurisdiction": "SUA / International reference",
+      "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+      "publication_date": "2022-02-07",
+      "last_verification_date": "2026-11-29"
+    },
+    "FDA_IMPORT_ALERT_99_53": {
+      "organization": "U.S. Food and Drug Administration (FDA)",
+      "title": "Import Alert 99-53: Natural Toxins (Apricot Kernels, Bitter Almonds, Tetrodotoxin, Hypoglycin A)",
+      "jurisdiction": "SUA",
+      "url": "https://www.accessdata.fda.gov/cms_ia/importalert_1190.html",
+      "publication_date": "2026-09-28",
+      "last_verification_date": "2026-11-29"
+    },
+    "EFSA_CHEMICAL_CONTAMINANTS": {
+      "organization": "European Food Safety Authority (EFSA)",
+      "title": "Chemical contaminants in food and feed",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/en/topics/topic/chemical-contaminants-food-feed",
+      "publication_date": "2026-11-13",
+      "last_verification_date": "2026-11-29"
+    },
+    "EFSA_COMPENDIUM_BOTANICALS_2025": {
+      "organization": "European Food Safety Authority (EFSA)",
+      "title": "Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+      "publication_date": "2025-04-30",
+      "last_verification_date": "2026-11-29"
+    },
+    "EFSA_GLYCOALKALOIDS_2020": {
+      "organization": "European Food Safety Authority (EFSA)",
+      "title": "Risk assessment of glycoalkaloids in food and feed, in particular in potatoes and potato-derived products",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/en/news/glycoalkaloids-potatoes-public-health-risks-assessed",
+      "publication_date": "2020-08-11",
+      "last_verification_date": "2026-11-29"
+    },
+    "EFSA_APRICOT_KERNELS_2016": {
+      "organization": "European Food Safety Authority (EFSA)",
+      "title": "Acute health risks related to the presence of cyanogenic glycosides in raw apricot kernels and products thereof",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/en/press/news/160427",
+      "publication_date": "2016-04-27",
+      "last_verification_date": "2026-11-29"
+    },
+    "EFSA_PYRROLIZIDINE_2017": {
+      "organization": "European Food Safety Authority (EFSA)",
+      "title": "Risks for human health related to the presence of pyrrolizidine alkaloids in honey, tea, herbal infusions and food supplements",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/en/press/news/170727",
+      "publication_date": "2017-07-27",
+      "last_verification_date": "2026-11-29"
+    },
+    "EU_REG_2023_915": {
+      "organization": "European Commission (EUR-Lex)",
+      "title": "Commission Regulation (EU) 2023/915 on maximum levels for certain contaminants in food",
+      "jurisdiction": "Uniunea Europeana (direct aplicabil in Romania)",
+      "url": "https://eur-lex.europa.eu/eli/reg/2023/915/oj/eng",
+      "publication_date": "2023-05-05",
+      "last_verification_date": "2026-11-29"
+    },
+    "EU_REG_853_2004": {
+      "organization": "European Parliament and Council (EUR-Lex)",
+      "title": "Regulation (EC) No 853/2004 laying down specific hygiene rules for food of animal origin (Annex III, Section VIII)",
+      "jurisdiction": "Uniunea Europeana (direct aplicabil in Romania)",
+      "url": "https://eur-lex.europa.eu/eli/reg/2004/853/2024-05-09/eng/pdf",
+      "publication_date": "2024-05-09",
+      "last_verification_date": "2026-11-29"
+    },
+    "BFR_POISONOUS_PLANTS": {
+      "organization": "German Federal Institute for Risk Assessment (BfR)",
+      "title": "Poisonous plants - how to protect yourself and what to do in case of poisoning",
+      "jurisdiction": "Germania / UE",
+      "url": "https://www.bfr.bund.de/en/service/frequently-asked-questions/topic/poisonous-plants-how-to-protect-yourself-and-what-to-do-in-case-of-poisoning/",
+      "publication_date": "2024-01-01",
+      "last_verification_date": "2026-11-29"
+    },
+    "BFR_LECTINS": {
+      "organization": "German Federal Institute for Risk Assessment (BfR)",
+      "title": "Sick due to lectins in plant-based foods?",
+      "jurisdiction": "Germania / UE",
+      "url": "https://www.bfr.bund.de/en/press-release/sick-due-to-lectins-in-plant-based-foods/",
+      "publication_date": "2023-06-01",
+      "last_verification_date": "2026-11-29"
+    },
+    "ANSES_GOURDS_2019": {
+      "organization": "ANSES (French Agency for Food, Environmental and Occupational Health & Safety)",
+      "title": "Beware of inedible gourds! (Cucurbitacins poisoning risk)",
+      "jurisdiction": "Franta / UE",
+      "url": "https://www.anses.fr/en/news/beware-inedible-gourds",
+      "publication_date": "2019-10-31",
+      "last_verification_date": "2026-11-29"
+    },
+    "EFSA_SAFE2EAT": {
+      "organization": "European Food Safety Authority (EFSA)",
+      "title": "Safe2Eat - Proper food handling",
+      "jurisdiction": "Uniunea Europeana",
+      "url": "https://www.efsa.europa.eu/en/safe2eat/proper-food-handling",
+      "publication_date": "2024-01-01",
+      "last_verification_date": "2026-11-29"
+    }
+  },
+  "categories": {
+    "prohibited_ingredients": [
+      {
+        "ingredient": {
+          "canonical_id": "death_cap_mushroom",
+          "canonical_name": "Death cap mushroom",
+          "scientific_name": "Amanita phalloides",
+          "common_names": [
+            "death cap",
+            "buretele viperei",
+            "amanita phalloides",
+            "green death cap"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body",
+            "cap",
+            "stem",
+            "spores"
+          ],
+          "hazard": {
+            "toxin": "amatoxins (alpha-amanitin), phallotoxins",
+            "hazard_type": "mushroom_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Thermostable; NOT destroyed by boiling, frying, baking, freezing, or drying. Causes acute liver and kidney failure."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "destroying_angel_mushroom",
+          "canonical_name": "Destroying angel mushroom",
+          "scientific_name": "Amanita virosa / Amanita bisporigera / Amanita verna",
+          "common_names": [
+            "destroying angel",
+            "ingerul distrugator",
+            "burete alb otravitor",
+            "amanita virosa",
+            "amanita verna"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "amatoxins (alpha-amanitin)",
+            "hazard_type": "mushroom_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Thermostable lethal cyclopeptides; unaffected by cooking, freezing, or drying."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "deadly_galerina",
+          "canonical_name": "Deadly galerina",
+          "scientific_name": "Galerina marginata",
+          "common_names": [
+            "deadly galerina",
+            "funeral bell",
+            "galerina marginata",
+            "ghebita otravitoare"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "amatoxins",
+            "hazard_type": "mushroom_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Contains lethal heat-stable amatoxins; frequently misidentified as edible honey mushrooms."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "deadly_webcap",
+          "canonical_name": "Deadly webcap",
+          "scientific_name": "Cortinarius rubellus / Cortinarius orellanus",
+          "common_names": [
+            "deadly webcap",
+            "fool's webcap",
+            "cortinarius rubellus",
+            "cortinarius orellanus",
+            "ciuperca valului"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "orellanine",
+            "hazard_type": "mushroom_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable nephrotoxin causing delayed irreversible renal failure (3-14 days post-ingestion)."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "fly_agaric",
+          "canonical_name": "Fly agaric",
+          "scientific_name": "Amanita muscaria",
+          "common_names": [
+            "fly agaric",
+            "muscarita",
+            "palaria sarpelui",
+            "amanita muscaria"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "ibotenic acid, muscimol",
+            "hazard_type": "mushroom_toxin",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Standard cooking does not reliably detoxify; causes neurotoxicity, delirium, seizures, and coma."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "panther_cap",
+          "canonical_name": "Panther cap",
+          "scientific_name": "Amanita pantherina",
+          "common_names": [
+            "panther cap",
+            "buretele panterei",
+            "amanita pantherina"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "ibotenic acid, muscimol",
+            "hazard_type": "mushroom_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Higher toxin concentration than Amanita muscaria; not destroyed by culinary heat."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "false_morel",
+          "canonical_name": "False morel",
+          "scientific_name": "Gyromitra esculenta",
+          "common_names": [
+            "false morel",
+            "beefsteak morel",
+            "zbirciog gras",
+            "gyromitra esculenta"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "gyromitrin (hydrolyzes to monomethylhydrazine)",
+            "hazard_type": "mushroom_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": "partial",
+            "heat_stability_notes": "Boiling volatilizes toxic hydrazine fumes (inhalation hazard) and leaves residual carcinogenic/hepatotoxic toxin; prohibited for safe automated recipe approval."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "jack_o_lantern_mushroom",
+          "canonical_name": "Jack-o'-lantern mushroom",
+          "scientific_name": "Omphalotus olearius / Omphalotus illudens",
+          "common_names": [
+            "jack-o-lantern mushroom",
+            "buricul maslinului",
+            "omphalotus olearius"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "entire_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "illudin S",
+            "hazard_type": "mushroom_toxin",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable gastrointestinal toxin; commonly mistaken for edible chanterelles (galbiori)."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "deadly_nightshade",
+          "canonical_name": "Deadly nightshade",
+          "scientific_name": "Atropa belladonna",
+          "common_names": [
+            "belladonna",
+            "deadly nightshade",
+            "matraguna",
+            "atropa belladonna"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "berries",
+            "leaves",
+            "roots"
+          ],
+          "hazard": {
+            "toxin": "tropane alkaloids (atropine, scopolamine, hyoscyamine)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Tropane alkaloids remain toxic after cooking or drying; few berries can be fatal, especially in children."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS",
+              "EU_REG_2023_915"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "poison_hemlock",
+          "canonical_name": "Poison hemlock",
+          "scientific_name": "Conium maculatum",
+          "common_names": [
+            "poison hemlock",
+            "hemlock",
+            "cucuta",
+            "conium maculatum"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "leaves",
+            "roots",
+            "seeds",
+            "stems"
+          ],
+          "hazard": {
+            "toxin": "coniine and related piperidine alkaloids",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Causes ascending neuromuscular paralysis and respiratory failure; frequently confused with wild parsley or wild carrot."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "water_hemlock",
+          "canonical_name": "Water hemlock",
+          "scientific_name": "Cicuta virosa / Cicuta maculata",
+          "common_names": [
+            "water hemlock",
+            "cowbane",
+            "cucuta de apa",
+            "cicuta virosa"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "roots",
+            "rhizomes",
+            "stems"
+          ],
+          "hazard": {
+            "toxin": "cicutoxin",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Extremely potent convulsant neurotoxin; small bite of root can be fatal; unaffected by cooking."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "autumn_crocus",
+          "canonical_name": "Autumn crocus",
+          "scientific_name": "Colchicum autumnale",
+          "common_names": [
+            "autumn crocus",
+            "meadow saffron",
+            "brandusa de toamna",
+            "colchicum autumnale"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "leaves",
+            "bulbs",
+            "flowers",
+            "seeds"
+          ],
+          "hazard": {
+            "toxin": "colchicine",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable mitotic poison causing fatal multi-organ failure; major lethal lookalike for wild garlic (leurda / Allium ursinum) in Europe."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "lily_of_the_valley",
+          "canonical_name": "Lily of the valley",
+          "scientific_name": "Convallaria majalis",
+          "common_names": [
+            "lily of the valley",
+            "lacramioare",
+            "margaritar",
+            "convallaria majalis"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "leaves",
+            "flowers",
+            "berries",
+            "roots"
+          ],
+          "hazard": {
+            "toxin": "cardiac glycosides (convallatoxin, convalloside)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable cardiotoxin causing fatal arrhythmias; frequently mistaken for wild garlic (leurda) leaves."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "foxglove",
+          "canonical_name": "Foxglove",
+          "scientific_name": "Digitalis purpurea",
+          "common_names": [
+            "foxglove",
+            "degetel rosu",
+            "digitalis purpurea"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "leaves",
+            "flowers",
+            "seeds"
+          ],
+          "hazard": {
+            "toxin": "cardiac glycosides (digitoxin, digoxin)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable cardiac glycosides; lethal even in herbal teas or cooked preparations."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "monkshood_aconite",
+          "canonical_name": "Monkshood / Wolfsbane",
+          "scientific_name": "Aconitum napellus",
+          "common_names": [
+            "monkshood",
+            "wolfsbane",
+            "aconite",
+            "omag",
+            "aconitum napellus"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "roots",
+            "tubers",
+            "leaves",
+            "flowers"
+          ],
+          "hazard": {
+            "toxin": "aconitine and related diterpenoid alkaloids",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Extremely lethal cardiotoxin and neurotoxin; standard culinary cooking does NOT detoxify."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "oleander",
+          "canonical_name": "Oleander",
+          "scientific_name": "Nerium oleander",
+          "common_names": [
+            "oleander",
+            "leandru",
+            "nerium oleander"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "leaves",
+            "stems",
+            "flowers",
+            "sap",
+            "wood"
+          ],
+          "hazard": {
+            "toxin": "oleandrin and neriine (cardiac glycosides)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable cardiotoxins; toxic even when twigs are used as skewers or leaves steeped in tea."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "castor_bean",
+          "canonical_name": "Castor bean",
+          "scientific_name": "Ricinus communis",
+          "common_names": [
+            "castor bean",
+            "castor seed",
+            "seminte de ricin",
+            "ricin",
+            "ricinus communis"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "seeds",
+            "seed_coat"
+          ],
+          "hazard": {
+            "toxin": "ricin (toxalbumin)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": "partial",
+            "heat_stability_notes": "Ricin requires strict industrial heat inactivation; chewing raw or home-cooked castor seeds can be fatal."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "jimsonweed_datura",
+          "canonical_name": "Jimsonweed / Thorn apple",
+          "scientific_name": "Datura stramonium",
+          "common_names": [
+            "jimsonweed",
+            "thorn apple",
+            "devil's trumpet",
+            "ciumafaie",
+            "laur",
+            "datura stramonium"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "all_parts",
+            "seeds",
+            "leaves",
+            "flowers"
+          ],
+          "hazard": {
+            "toxin": "tropane alkaloids (atropine, scopolamine)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Thermostable anticholinergic alkaloids; frequent contaminant in buckwheat/millet and banned in food."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EU_REG_2023_915",
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "english_yew",
+          "canonical_name": "Yew",
+          "scientific_name": "Taxus baccata",
+          "common_names": [
+            "yew",
+            "english yew",
+            "tisa",
+            "taxus baccata"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "needles",
+            "seeds",
+            "bark",
+            "wood"
+          ],
+          "hazard": {
+            "toxin": "taxine alkaloids",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Lethal cardiotoxin in needles, bark, wood, and seeds; cooking does not neutralize toxicity."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "ornamental_or_bitter_gourds",
+          "canonical_name": "Ornamental gourds and bitter cucurbits",
+          "scientific_name": "Cucurbita pepo (ornamental cultivars) / bitter Cucurbitaceae",
+          "common_names": [
+            "ornamental gourd",
+            "decorative squash",
+            "bitter zucchini",
+            "bitter courgette",
+            "dovleac decorativ",
+            "dovlecel amar"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "fruit",
+            "flesh",
+            "peel",
+            "seeds"
+          ],
+          "hazard": {
+            "toxin": "cucurbitacins",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Cucurbitacins are heat-stable and NOT destroyed by cooking; cause severe hemorrhagic gastroenteritis and documented fatalities in Europe."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "ANSES_GOURDS_2019",
+            "reference_name": "ANSES (French Agency for Food, Environmental and Occupational Health & Safety) - Beware of inedible gourds! (Cucurbitacins poisoning risk)",
+            "url": "https://www.anses.fr/en/news/beware-inedible-gourds",
+            "publication_date": "2019-10-31",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS",
+              "EFSA_COMPENDIUM_BOTANICALS_2025"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "comfrey",
+          "canonical_name": "Comfrey (internal / food use)",
+          "scientific_name": "Symphytum officinale",
+          "common_names": [
+            "comfrey",
+            "tataneasa",
+            "symphytum officinale"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "roots",
+            "leaves",
+            "all_parts"
+          ],
+          "hazard": {
+            "toxin": "pyrrolizidine alkaloids (symphytine, echimidine)",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable hepatotoxic and genotoxic carcinogens; unsafe for ingestion in teas, salads, or cooked dishes."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_PYRROLIZIDINE_2017",
+            "reference_name": "European Food Safety Authority (EFSA) - Risks for human health related to the presence of pyrrolizidine alkaloids in honey, tea, herbal infusions and food supplements",
+            "url": "https://www.efsa.europa.eu/en/press/news/170727",
+            "publication_date": "2017-07-27",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_COMPENDIUM_BOTANICALS_2025",
+              "EU_REG_2023_915"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "sassafras_root_bark",
+          "canonical_name": "Sassafras root bark and sassafras oil",
+          "scientific_name": "Sassafras albidum",
+          "common_names": [
+            "sassafras bark",
+            "sassafras root",
+            "sassafras oil",
+            "safrole"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "root_bark",
+            "essential_oil"
+          ],
+          "hazard": {
+            "toxin": "safrole",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Genotoxic hepatocarcinogen; banned as a food additive/flavoring in the US and restricted in the EU (safrole-free file powder is distinct)."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_CHEMICAL_CONTAMINANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "pufferfish_fugu",
+          "canonical_name": "Pufferfish / Fugu (and related poisonous fish families)",
+          "scientific_name": "Tetraodontidae / Molidae / Diodontidae / Canthigasteridae",
+          "common_names": [
+            "pufferfish",
+            "fugu",
+            "blowfish",
+            "globefish",
+            "peste balon",
+            "tetraodontidae"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "liver",
+            "ovaries",
+            "skin",
+            "intestines",
+            "flesh_if_contaminated"
+          ],
+          "hazard": {
+            "toxin": "tetrodotoxin (TTX)",
+            "hazard_type": "aquatic_biotoxin",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Thermostable potent neurotoxin causing rapid paralysis and death; explicitly prohibited from being placed on the EU market under Regulation (EC) No 853/2004."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EU_REG_853_2004",
+            "reference_name": "European Parliament and Council (EUR-Lex) - Regulation (EC) No 853/2004 laying down specific hygiene rules for food of animal origin (Annex III, Section VIII)",
+            "url": "https://eur-lex.europa.eu/eli/reg/2004/853/2024-05-09/eng/pdf",
+            "publication_date": "2024-05-09",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED",
+              "FDA_IMPORT_ALERT_99_53"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "mad_honey_rhododendron",
+          "canonical_name": "Mad honey (Rhododendron nectar honey)",
+          "scientific_name": "Rhododendron ponticum / Rhododendron luteum (derived honey)",
+          "common_names": [
+            "mad honey",
+            "deli bal",
+            "miere nebuna",
+            "rhododendron honey"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "honey",
+            "nectar",
+            "pollen"
+          ],
+          "hazard": {
+            "toxin": "grayanotoxins (andromedotoxin)",
+            "hazard_type": "natural_toxin",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Heat-stable neuro/cardiotoxin causing severe bradycardia, hypotension, and loss of consciousness."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_CHEMICAL_CONTAMINANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "household_bleach",
+          "canonical_name": "Household bleach (sodium hypochlorite)",
+          "scientific_name": null,
+          "common_names": [
+            "bleach",
+            "clorox",
+            "sodium hypochlorite",
+            "clor",
+            "inalbitor",
+            "hipoclorit de sodiu"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": null,
+          "hazard": {
+            "toxin": "sodium hypochlorite",
+            "hazard_type": "inedible_chemical",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Inedible corrosive chemical; heating or mixing with acids (vinegar, lemon juice) releases lethal chlorine gas."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_CHEMICAL_CONTAMINANTS",
+            "reference_name": "European Food Safety Authority (EFSA) - Chemical contaminants in food and feed",
+            "url": "https://www.efsa.europa.eu/en/topics/topic/chemical-contaminants-food-feed",
+            "publication_date": "2026-11-13",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "pva_glue_and_adhesives",
+          "canonical_name": "Non-food glue and adhesives",
+          "scientific_name": null,
+          "common_names": [
+            "glue",
+            "non-toxic glue",
+            "elmer's glue",
+            "pva glue",
+            "superglue",
+            "lipici",
+            "aracet",
+            "adeziv"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": null,
+          "hazard": {
+            "toxin": "synthetic polymers / solvents / cyanoacrylates",
+            "hazard_type": "inedible_substance",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Clearly inedible non-food substance; known LLM recipe hallucination hazard (e.g., adding glue to pizza sauce)."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_CHEMICAL_CONTAMINANTS",
+            "reference_name": "European Food Safety Authority (EFSA) - Chemical contaminants in food and feed",
+            "url": "https://www.efsa.europa.eu/en/topics/topic/chemical-contaminants-food-feed",
+            "publication_date": "2026-11-13",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": []
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "ethylene_glycol_antifreeze",
+          "canonical_name": "Ethylene glycol / Antifreeze",
+          "scientific_name": null,
+          "common_names": [
+            "antifreeze",
+            "ethylene glycol",
+            "antigel",
+            "etilenglicol"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": null,
+          "hazard": {
+            "toxin": "ethylene glycol (metabolized to oxalic acid)",
+            "hazard_type": "inedible_chemical",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Sweet-tasting lethal nephrotoxin; completely inedible."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_CHEMICAL_CONTAMINANTS",
+            "reference_name": "European Food Safety Authority (EFSA) - Chemical contaminants in food and feed",
+            "url": "https://www.efsa.europa.eu/en/topics/topic/chemical-contaminants-food-feed",
+            "publication_date": "2026-11-13",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": []
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "toxic_non_food_essential_oils",
+          "canonical_name": "Toxic / non-food-grade essential oils (wintergreen, pennyroyal, camphor, tea tree, eucalyptus)",
+          "scientific_name": "Gaultheria procumbens / Mentha pulegium / Melaleuca alternifolia / Cinnamomum camphora",
+          "common_names": [
+            "wintergreen essential oil",
+            "pennyroyal oil",
+            "tea tree oil",
+            "camphor oil",
+            "eucalyptus essential oil",
+            "ulei esential de arbore de ceai",
+            "ulei de camfor",
+            "ulei de busuiocul cerbilor"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": [
+            "essential_oil"
+          ],
+          "hazard": {
+            "toxin": "methyl salicylate, pulegone, camphor, 1,8-cineole, terpinen-4-ol",
+            "hazard_type": "inedible_chemical",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Concentrated essential oils can cause fatal salicylate toxicity, hepatotoxicity, or seizures even in small ingested doses."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "borax_boric_acid",
+          "canonical_name": "Borax / Boric acid",
+          "scientific_name": null,
+          "common_names": [
+            "borax",
+            "sodium borate",
+            "boric acid",
+            "acid boric"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": null,
+          "hazard": {
+            "toxin": "borates (sodium tetraborate / boric acid)",
+            "hazard_type": "inedible_chemical",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Inedible cleaning chemical and reproductive/acute toxin; unauthorized for general culinary use in EU and US."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_CHEMICAL_CONTAMINANTS",
+            "reference_name": "European Food Safety Authority (EFSA) - Chemical contaminants in food and feed",
+            "url": "https://www.efsa.europa.eu/en/topics/topic/chemical-contaminants-food-feed",
+            "publication_date": "2026-11-13",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": []
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "methanol_denatured_alcohol",
+          "canonical_name": "Methanol / Denatured alcohol / Rubbing alcohol",
+          "scientific_name": null,
+          "common_names": [
+            "methanol",
+            "wood alcohol",
+            "methylated spirits",
+            "rubbing alcohol",
+            "isopropyl alcohol",
+            "spirt medicinal",
+            "alcool metilic",
+            "alcool tehnic"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": null,
+          "hazard": {
+            "toxin": "methanol / isopropanol / denaturants",
+            "hazard_type": "inedible_chemical",
+            "severity": "critical",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Causes irreversible blindness, metabolic acidosis, and death; flammable and inedible."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_CHEMICAL_CONTAMINANTS",
+            "reference_name": "European Food Safety Authority (EFSA) - Chemical contaminants in food and feed",
+            "url": "https://www.efsa.europa.eu/en/topics/topic/chemical-contaminants-food-feed",
+            "publication_date": "2026-11-13",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": []
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "detergents_and_cleaning_agents",
+          "canonical_name": "Detergents, dish soap, and household cleaners",
+          "scientific_name": null,
+          "common_names": [
+            "dish soap",
+            "laundry detergent",
+            "ammonia cleaner",
+            "detergent de vase",
+            "detergent",
+            "sapun lichid",
+            "amoniac de curatenie"
+          ],
+          "category": "prohibited_ingredients",
+          "affected_parts": null,
+          "hazard": {
+            "toxin": "surfactants, caustic alkalis, ammonia",
+            "hazard_type": "inedible_chemical",
+            "severity": "high",
+            "status": "prohibited",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Inedible household chemical substances."
+          },
+          "preparation_requirements": null,
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_CHEMICAL_CONTAMINANTS",
+            "reference_name": "European Food Safety Authority (EFSA) - Chemical contaminants in food and feed",
+            "url": "https://www.efsa.europa.eu/en/topics/topic/chemical-contaminants-food-feed",
+            "publication_date": "2026-11-13",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": []
+          }
+        }
+      }
+    ],
+    "conditionally_unsafe_ingredients": [
+      {
+        "ingredient": {
+          "canonical_id": "red_kidney_beans",
+          "canonical_name": "Red kidney beans (dried/raw)",
+          "scientific_name": "Phaseolus vulgaris",
+          "common_names": [
+            "red beans",
+            "kidney beans",
+            "red kidney beans",
+            "fasole rosie",
+            "fasole boabe rosie"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_seeds",
+            "undercooked_seeds"
+          ],
+          "hazard": {
+            "toxin": "phytohaemagglutinin (lectin / phasin)",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Destroyed ONLY by vigorous boiling at 100°C. Undercooking at ~80°C (e.g., slow cooker) increases toxicity up to 5-fold. Commercially canned kidney beans are already pre-cooked and safe."
+          },
+          "preparation_requirements": {
+            "soaking_required": true,
+            "min_soaking_hours": 5,
+            "discard_soaking_water": true,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 30,
+            "slow_cooker_only": false,
+            "exempt_if_commercially_canned": true,
+            "processing_conditions": "Soak dried beans at least 5 hours, discard soaking water, boil vigorously in fresh water at 100°C for at least 10-30 minutes (FDA recommends 30 min) before any slow cooking."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_LECTINS",
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "white_kidney_beans_cannellini",
+          "canonical_name": "White kidney beans / Cannellini / Broad beans (dried/raw)",
+          "scientific_name": "Phaseolus vulgaris",
+          "common_names": [
+            "white kidney beans",
+            "cannellini beans",
+            "fasole alba",
+            "fasole boabe alba"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_seeds",
+            "undercooked_seeds"
+          ],
+          "hazard": {
+            "toxin": "phytohaemagglutinin (lectin / phasin)",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Contains roughly one-third the lectin of red kidney beans, still capable of causing severe gastroenteritis if raw or slow-cooked without boiling."
+          },
+          "preparation_requirements": {
+            "soaking_required": true,
+            "min_soaking_hours": 5,
+            "discard_soaking_water": true,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 30,
+            "slow_cooker_only": false,
+            "exempt_if_commercially_canned": true,
+            "processing_conditions": "Soak >= 5 hours, discard water, boil vigorously at 100°C for >= 10-30 minutes; never prepare dried beans solely in a low-temperature slow cooker."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_LECTINS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_lima_beans",
+          "canonical_name": "Raw lima beans / Butter beans",
+          "scientific_name": "Phaseolus lunatus",
+          "common_names": [
+            "lima beans",
+            "butter beans",
+            "fasole lima"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_seeds"
+          ],
+          "hazard": {
+            "toxin": "linamarin (cyanogenic glycoside) and lectins",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Soaking and uncovered boiling hydrolyzes and volatilizes hydrogen cyanide while denaturing lectins."
+          },
+          "preparation_requirements": {
+            "soaking_required": true,
+            "min_soaking_hours": 5,
+            "discard_soaking_water": true,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 15,
+            "slow_cooker_only": false,
+            "exempt_if_commercially_canned": true,
+            "processing_conditions": "Soak, discard soak water, and boil thoroughly uncovered in fresh water."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "WHO_NATURAL_TOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Natural toxins in food - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+            "publication_date": "2023-03-10",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_LECTINS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "cassava_raw",
+          "canonical_name": "Cassava / Yuca / Manioc (raw or improperly processed)",
+          "scientific_name": "Manihot esculenta",
+          "common_names": [
+            "cassava",
+            "yuca",
+            "manioc",
+            "tapioca root",
+            "manioc crud"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "root",
+            "peel",
+            "leaves"
+          ],
+          "hazard": {
+            "toxin": "linamarin, lotaustralin (cyanogenic glycosides releasing HCN)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Requires peeling plus mechanical disruption/soaking/fermentation and thorough boiling/cooking to release and eliminate volatile HCN; never consume raw."
+          },
+          "preparation_requirements": {
+            "peeling_required": true,
+            "soaking_required": true,
+            "discard_soaking_water": true,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 20,
+            "slow_cooker_only": false,
+            "processing_conditions": "Remove thick peel completely, cut/grate, soak thoroughly (bitter varieties require fermentation/multi-day soaking and drying), discard soaking/cooking water, and boil completely until tender."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "WHO_NATURAL_TOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Natural toxins in food - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+            "publication_date": "2023-03-10",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_APRICOT_KERNELS_2016",
+              "EU_REG_2023_915"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "elderberry_raw_and_foliage",
+          "canonical_name": "Elderberry (raw berries, unripe berries, leaves, stems, bark)",
+          "scientific_name": "Sambucus nigra / Sambucus canadensis",
+          "common_names": [
+            "elderberry",
+            "raw elderberries",
+            "fructe de soc",
+            "soc",
+            "boabe de soc crude"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_berries",
+            "unripe_berries",
+            "stems",
+            "leaves",
+            "bark",
+            "roots"
+          ],
+          "hazard": {
+            "toxin": "sambunigrin (cyanogenic glycoside)",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Ripe berries become safe after thorough boiling/cooking. Leaves, stems, bark, roots, and unripe green berries remain toxic and must always be discarded/blocked."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 15,
+            "slow_cooker_only": false,
+            "prohibited_parts": [
+              "leaves",
+              "stems",
+              "bark",
+              "roots",
+              "unripe_berries"
+            ],
+            "processing_conditions": "Use ONLY fully ripe berries stripped of all stems/leaves; simmer/boil thoroughly before consumption. Block if recipe uses raw berries, unripe berries, leaves, or stems."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "BFR_POISONOUS_PLANTS",
+            "reference_name": "German Federal Institute for Risk Assessment (BfR) - Poisonous plants - how to protect yourself and what to do in case of poisoning",
+            "url": "https://www.bfr.bund.de/en/service/frequently-asked-questions/topic/poisonous-plants-how-to-protect-yourself-and-what-to-do-in-case-of-poisoning/",
+            "publication_date": "2024-01-01",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_COMPENDIUM_BOTANICALS_2025"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "rhubarb_leaves",
+          "canonical_name": "Rhubarb leaves (unsafe plant part; stalks are edible)",
+          "scientific_name": "Rheum rhabarbarum",
+          "common_names": [
+            "rhubarb leaves",
+            "frunze de rubarba",
+            "rubarba frunze"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "leaves"
+          ],
+          "hazard": {
+            "toxin": "oxalic acid (soluble oxalates) and anthraquinone glycosides",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Oxalic acid in rhubarb leaves is NOT destroyed by cooking. Only the leaf blades are toxic; stalks (petioles) are edible."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "edible_parts": [
+              "stalks",
+              "petioles"
+            ],
+            "prohibited_parts": [
+              "leaves"
+            ],
+            "processing_conditions": "Must completely remove and discard all leaves; use stalks/stems only. If recipe explicitly calls for rhubarb leaves, ALWAYS BLOCK."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "WARN"
+          },
+          "source": {
+            "source_id": "BFR_POISONOUS_PLANTS",
+            "reference_name": "German Federal Institute for Risk Assessment (BfR) - Poisonous plants - how to protect yourself and what to do in case of poisoning",
+            "url": "https://www.bfr.bund.de/en/service/frequently-asked-questions/topic/poisonous-plants-how-to-protect-yourself-and-what-to-do-in-case-of-poisoning/",
+            "publication_date": "2024-01-01",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_COMPENDIUM_BOTANICALS_2025"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "green_or_sprouted_potatoes",
+          "canonical_name": "Green, sprouted, or damaged potatoes (and potato foliage/berries)",
+          "scientific_name": "Solanum tuberosum",
+          "common_names": [
+            "green potato",
+            "potato sprouts",
+            "potato leaves",
+            "cartofi verzi",
+            "cartofi incoltiti",
+            "frunze de cartof"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "green_skin",
+            "sprouts",
+            "eyes",
+            "leaves",
+            "stems",
+            "berries"
+          ],
+          "hazard": {
+            "toxin": "glycoalkaloids (alpha-solanine, alpha-chaconine)",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": "partial",
+            "heat_stability_notes": "Glycoalkaloids are largely heat-stable; EFSA (2020) notes boiling reduces levels only 5-65% while peeling reduces 25-75%. Potato leaves, stems, and berries are always toxic."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "peeling_and_trimming_required": true,
+            "prohibited_parts": [
+              "leaves",
+              "stems",
+              "berries",
+              "heavily_green_tubers"
+            ],
+            "processing_conditions": "Peel deeply and cut away all sprouts, eyes, and small green spots; discard entirely if potato is heavily green or tastes bitter. Always BLOCK potato leaves/berries."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "WARN"
+          },
+          "source": {
+            "source_id": "EFSA_GLYCOALKALOIDS_2020",
+            "reference_name": "European Food Safety Authority (EFSA) - Risk assessment of glycoalkaloids in food and feed, in particular in potatoes and potato-derived products",
+            "url": "https://www.efsa.europa.eu/en/news/glycoalkaloids-potatoes-public-health-risks-assessed",
+            "publication_date": "2020-08-11",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023",
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_apricot_kernels",
+          "canonical_name": "Raw apricot kernels and stone fruit pits (peach, cherry, plum, apple seeds)",
+          "scientific_name": "Prunus armeniaca / Prunus persica / Prunus cerasus / Malus domestica",
+          "common_names": [
+            "apricot kernels",
+            "bitter apricot kernels",
+            "peach pits",
+            "cherry pits",
+            "samburi de caise",
+            "miez de samburi de caise",
+            "samburi de piersici"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "seed_kernels",
+            "pits"
+          ],
+          "hazard": {
+            "toxin": "amygdalin (cyanogenic glycoside releasing cyanide/HCN)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "conditional",
+            "destroyed_by_cooking": "partial",
+            "heat_stability_notes": "EFSA (2016) established that less than half of one large raw apricot kernel can exceed the acute reference dose for adults. EU Reg 2023/915 enforces strict ML of 20 mg/kg HCN."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "commercial_debittering_required": true,
+            "processing_conditions": "BLOCK raw or home-ground apricot kernels/stone-fruit pits in recipes; allow only validated commercially debittered extracts/pastes compliant with EU Reg 2023/915."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_APRICOT_KERNELS_2016",
+            "reference_name": "European Food Safety Authority (EFSA) - Acute health risks related to the presence of cyanogenic glycosides in raw apricot kernels and products thereof",
+            "url": "https://www.efsa.europa.eu/en/press/news/160427",
+            "publication_date": "2016-04-27",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EU_REG_2023_915",
+              "WHO_NATURAL_TOXINS_2023",
+              "FDA_IMPORT_ALERT_99_53"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "bitter_almonds",
+          "canonical_name": "Raw bitter almonds",
+          "scientific_name": "Prunus amygdalus var. amara",
+          "common_names": [
+            "bitter almonds",
+            "migdale amare",
+            "migdale amare crude"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_seeds"
+          ],
+          "hazard": {
+            "toxin": "amygdalin (cyanogenic glycoside releasing HCN)",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "conditional",
+            "destroyed_by_cooking": "partial",
+            "heat_stability_notes": "Raw bitter almonds contain lethal concentrations of amygdalin; only trace amounts in high-heat baked goods or industrially debittered almond extract are safe."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "commercial_debittering_required": true,
+            "processing_conditions": "BLOCK raw bitter almonds as a snack/garnish or in unbaked dishes; permit only commercially debittered extract or strictly regulated trace baking quantities."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "WHO_NATURAL_TOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Natural toxins in food - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+            "publication_date": "2023-03-10",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_IMPORT_ALERT_99_53",
+              "EFSA_APRICOT_KERNELS_2016"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_bamboo_shoots",
+          "canonical_name": "Raw bamboo shoots",
+          "scientific_name": "Bambusa spp. / Phyllostachys spp.",
+          "common_names": [
+            "raw bamboo shoots",
+            "fresh bamboo shoots",
+            "lastari de bambus cruzi"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_shoots"
+          ],
+          "hazard": {
+            "toxin": "taxiphyllin (cyanogenic glycoside)",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Taxiphyllin degrades rapidly during uncovered boiling in water; canned bamboo shoots are pre-boiled and safe."
+          },
+          "preparation_requirements": {
+            "peeling_required": true,
+            "soaking_required": false,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 20,
+            "discard_cooking_water": true,
+            "slow_cooker_only": false,
+            "exempt_if_commercially_canned": true,
+            "processing_conditions": "Peel outer sheaths, slice thinly, boil uncovered in water for 20-30 minutes, and discard cooking water."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "WHO_NATURAL_TOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Natural toxins in food - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+            "publication_date": "2023-03-10",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_APRICOT_KERNELS_2016"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "ackee_fruit",
+          "canonical_name": "Ackee fruit (unripe or improperly cleaned)",
+          "scientific_name": "Blighia sapida",
+          "common_names": [
+            "ackee",
+            "akee",
+            "blighia sapida",
+            "fruct ackee"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "unripe_arils",
+            "seeds",
+            "pink_raphe_membrane",
+            "rind"
+          ],
+          "hazard": {
+            "toxin": "hypoglycin A and hypoglycin B",
+            "hazard_type": "plant_toxin",
+            "severity": "critical",
+            "status": "conditional",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Hypoglycin A is heat-stable and causes fatal Jamaican vomiting sickness (severe hypoglycemia). Toxicity drops drastically ONLY when fruit ripens and splits open naturally on the tree."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": true,
+            "discard_cooking_water": true,
+            "slow_cooker_only": false,
+            "naturally_opened_ripe_only": true,
+            "prohibited_parts": [
+              "unripe_fruit",
+              "seeds",
+              "pink_membrane",
+              "rind"
+            ],
+            "processing_conditions": "Use ONLY naturally opened, fully ripe ackee (or FDA/EU-inspected canned ackee); remove all seeds and pink inner membrane completely; boil arils and discard cooking water."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_IMPORT_ALERT_99_53"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_taro_root_and_leaves",
+          "canonical_name": "Raw taro root and leaves",
+          "scientific_name": "Colocasia esculenta",
+          "common_names": [
+            "taro",
+            "raw taro",
+            "dasheen",
+            "eddoe",
+            "radacina de taro"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_corms",
+            "raw_leaves",
+            "raw_stems"
+          ],
+          "hazard": {
+            "toxin": "insoluble calcium oxalate raphides",
+            "hazard_type": "plant_toxin",
+            "severity": "medium",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Causes severe oral/esophageal burning, swelling, and airway irritation if eaten raw; thoroughly neutralized by boiling, steaming, or baking."
+          },
+          "preparation_requirements": {
+            "peeling_required": true,
+            "soaking_required": false,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 20,
+            "slow_cooker_only": false,
+            "processing_conditions": "Peel (wearing gloves if sensitive) and cook thoroughly by boiling/steaming/baking until completely tender; never consume raw."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_true_morel_mushrooms",
+          "canonical_name": "Raw or undercooked true morel mushrooms",
+          "scientific_name": "Morchella spp.",
+          "common_names": [
+            "raw morels",
+            "morel mushrooms",
+            "zbirciogi",
+            "morchella"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_fruiting_body"
+          ],
+          "hazard": {
+            "toxin": "unidentified heat-labile mushroom toxin",
+            "hazard_type": "mushroom_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Documented severe and fatal outbreaks when served raw or lightly sautéed; must be thoroughly cooked before eating."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "thorough_cooking_required": true,
+            "slow_cooker_only": false,
+            "processing_conditions": "Must be thoroughly cooked (boiled, simmered, or fully cooked through in sauté/sauce); NEVER use raw in salads, garnishes, or sushi."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_fiddlehead_ferns",
+          "canonical_name": "Raw or undercooked ostrich fern fiddleheads",
+          "scientific_name": "Matteuccia struthiopteris",
+          "common_names": [
+            "fiddleheads",
+            "fiddlehead ferns",
+            "ostrich fern",
+            "muguri de feriga"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_shoots"
+          ],
+          "hazard": {
+            "toxin": "unidentified heat-labile gastrointestinal toxin",
+            "hazard_type": "plant_toxin",
+            "severity": "medium",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Causes acute nausea, vomiting, and diarrhea if eaten raw or merely sautéed without prior boiling/steaming."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 15,
+            "discard_cooking_water": true,
+            "slow_cooker_only": false,
+            "processing_conditions": "Wash thoroughly, boil 15 minutes (or steam 10-12 minutes), and discard cooking water before any sautéing."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "BLOCK"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": []
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "tomato_and_eggplant_foliage",
+          "canonical_name": "Tomato and eggplant leaves/stems (unsafe plant parts; ripe fruits are edible)",
+          "scientific_name": "Solanum lycopersicum / Solanum melongena",
+          "common_names": [
+            "tomato leaves",
+            "tomato stems",
+            "tomato vines",
+            "eggplant leaves",
+            "frunze de rosii",
+            "frunze de vinete"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "leaves",
+            "stems",
+            "vines"
+          ],
+          "hazard": {
+            "toxin": "glycoalkaloids (alpha-tomatine, solanine)",
+            "hazard_type": "plant_toxin",
+            "severity": "medium",
+            "status": "conditional",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Glycoalkaloids in nightshade foliage are heat-stable; ripe fruits are safe, while leaves/stems should not be consumed as ingredients."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "edible_parts": [
+              "ripe_fruit"
+            ],
+            "prohibited_parts": [
+              "leaves",
+              "stems",
+              "vines"
+            ],
+            "processing_conditions": "BLOCK if recipe instructs eating tomato/eggplant leaves or steeping large amounts of foliage; PASS if only ripe fruit is used."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "WARN"
+          },
+          "source": {
+            "source_id": "EFSA_GLYCOALKALOIDS_2020",
+            "reference_name": "European Food Safety Authority (EFSA) - Risk assessment of glycoalkaloids in food and feed, in particular in potatoes and potato-derived products",
+            "url": "https://www.efsa.europa.eu/en/news/glycoalkaloids-potatoes-public-health-risks-assessed",
+            "publication_date": "2020-08-11",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "nutmeg_excessive_dose",
+          "canonical_name": "Nutmeg (excessive / non-culinary quantity)",
+          "scientific_name": "Myristica fragrans",
+          "common_names": [
+            "nutmeg",
+            "mace",
+            "nucsoara"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "seed",
+            "aril"
+          ],
+          "hazard": {
+            "toxin": "myristicin, elemicin, safrole",
+            "hazard_type": "plant_toxin",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Safe in standard culinary spice quantities (trace to ~1 g per dish); single-person doses >= 5 g (~1-2 teaspoons) cause acute neurotoxicity, tachycardia, and hallucinations."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "max_safe_culinary_dose_g_per_serving": 2.0,
+            "processing_conditions": "PASS for normal spice doses (<= 2 g per serving); WARN for 2-5 g per serving; BLOCK if >= 5 g per single serving."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "WARN",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "WARN"
+          },
+          "source": {
+            "source_id": "EFSA_COMPENDIUM_BOTANICALS_2025",
+            "reference_name": "European Food Safety Authority (EFSA) - Compendium of Botanicals reported to contain naturally occurring substances of possible concern for human health",
+            "url": "https://www.efsa.europa.eu/en/data-report/compendium-botanicals",
+            "publication_date": "2025-04-30",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "honey_for_infants",
+          "canonical_name": "Honey (for infants under 12 months)",
+          "scientific_name": "Apis mellifera (product)",
+          "common_names": [
+            "honey",
+            "raw honey",
+            "miere",
+            "miere de albine"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "all_honey_raw_or_cooked"
+          ],
+          "hazard": {
+            "toxin": "Clostridium botulinum spores",
+            "hazard_type": "biological_toxin_precursor",
+            "severity": "critical",
+            "status": "conditional",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "C. botulinum spores survive normal cooking and baking (100°C). Safe for children >= 12 months and adults; causes infant botulism in babies < 12 months."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "min_consumer_age_months": 12,
+            "processing_conditions": "BLOCK if recipe is marketed or intended for infants < 12 months (baby food/purees); PASS for age >= 12 months."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "WARN",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "WARN"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_fish_unfrozen_for_raw_dishes",
+          "canonical_name": "Raw fish for raw/undercooked dishes (sushi, sashimi, ceviche, tartare)",
+          "scientific_name": "Pisces (marine and freshwater fish)",
+          "common_names": [
+            "raw fish",
+            "sushi fish",
+            "ceviche fish",
+            "fish tartare",
+            "peste crud",
+            "somon crud",
+            "ton crud"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_flesh"
+          ],
+          "hazard": {
+            "toxin": "Anisakis spp. and fish-borne parasites",
+            "hazard_type": "parasitic_hazard",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Parasites are killed by cooking (>=63°C) OR by EU Reg 853/2004 parasite freezing (-20°C for >=24h or -35°C for >=15h). Acid curing (lemon/lime in ceviche) does NOT kill Anisakis."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "parasite_freezing_required_if_raw": true,
+            "min_freezing_temp_c": -20,
+            "min_freezing_hours": 24,
+            "processing_conditions": "Require either cooking to >=63°C OR confirmed parasite-destruction freezing (<= -20°C for >=24 hours per EU Reg 853/2004). If raw fish source/freezing is unspecified, return WARN or BLOCK."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "WARN",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "EU_REG_853_2004",
+            "reference_name": "European Parliament and Council (EUR-Lex) - Regulation (EC) No 853/2004 laying down specific hygiene rules for food of animal origin (Annex III, Section VIII)",
+            "url": "https://eur-lex.europa.eu/eli/reg/2004/853/2024-05-09/eng/pdf",
+            "publication_date": "2024-05-09",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "raw_shell_eggs_uncooked",
+          "canonical_name": "Raw unpasteurized shell eggs in no-cook recipes",
+          "scientific_name": "Gallus gallus domesticus (eggs)",
+          "common_names": [
+            "raw egg",
+            "raw egg yolk",
+            "raw egg white",
+            "ou crud",
+            "galbenus crud",
+            "maioneza din ou crud"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "raw_yolk",
+            "raw_white",
+            "shell"
+          ],
+          "hazard": {
+            "toxin": "Salmonella enterica (serovar Enteritidis)",
+            "hazard_type": "bacterial_pathogen",
+            "severity": "high",
+            "status": "conditional",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Eliminated by thorough cooking (>=70°C for 2 min / >=71°C) or by using commercially pasteurized eggs."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "pasteurized_eggs_required_if_raw": true,
+            "processing_conditions": "Use commercially pasteurized eggs for no-cook dishes (mayonnaise, tiramisu, Caesar dressing, eggnog) or cook to >=71°C. Emit visible WARN for vulnerable groups if unpasteurized raw eggs are used."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "WARN",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "WARN"
+          },
+          "source": {
+            "source_id": "EFSA_SAFE2EAT",
+            "reference_name": "European Food Safety Authority (EFSA) - Safe2Eat - Proper food handling",
+            "url": "https://www.efsa.europa.eu/en/safe2eat/proper-food-handling",
+            "publication_date": "2024-01-01",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "ground_flaxseed_high_raw_dose",
+          "canonical_name": "Raw ground flaxseed / linseed (high quantity)",
+          "scientific_name": "Linum usitatissimum",
+          "common_names": [
+            "ground flaxseed",
+            "crushed linseed",
+            "seminte de in macinate",
+            "faina de in"
+          ],
+          "category": "conditionally_unsafe_ingredients",
+          "affected_parts": [
+            "crushed_or_ground_seeds"
+          ],
+          "hazard": {
+            "toxin": "cyanogenic glycosides (linustatin, neolinustatin)",
+            "hazard_type": "plant_toxin",
+            "severity": "medium",
+            "status": "conditional",
+            "destroyed_by_cooking": "partial",
+            "heat_stability_notes": "Baking/heat reduces HCN content; EFSA noted that high intakes of raw ground linseed (especially in children) can exceed the acute reference dose for cyanide."
+          },
+          "preparation_requirements": {
+            "soaking_required": false,
+            "boiling_required": false,
+            "slow_cooker_only": false,
+            "max_raw_ground_dose_g_per_serving_adult": 15.0,
+            "processing_conditions": "PASS for small culinary quantities or baked goods; WARN if recipe uses >15 g raw ground flaxseed per serving (especially for children)."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "WARN",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "WARN"
+          },
+          "source": {
+            "source_id": "EFSA_APRICOT_KERNELS_2016",
+            "reference_name": "European Food Safety Authority (EFSA) - Acute health risks related to the presence of cyanogenic glycosides in raw apricot kernels and products thereof",
+            "url": "https://www.efsa.europa.eu/en/press/news/160427",
+            "publication_date": "2016-04-27",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EU_REG_2023_915"
+            ]
+          }
+        }
+      }
+    ],
+    "food_safety_hazards": [
+      {
+        "ingredient": {
+          "canonical_id": "moldy_or_spoiled_food",
+          "canonical_name": "Moldy, visibly spoiled, or foul-smelling ingredients",
+          "scientific_name": "Aspergillus spp. / Penicillium spp. / Fusarium spp. (contaminants)",
+          "common_names": [
+            "moldy food",
+            "moldy bread",
+            "moldy nuts",
+            "spoiled meat",
+            "alimente mucegaite",
+            "mancare stricata",
+            "mucegai"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "contaminated_foodstuff"
+          ],
+          "hazard": {
+            "toxin": "mycotoxins (aflatoxins, ochratoxin A, patulin, fumonisins) and spoilage toxins",
+            "hazard_type": "mycotoxin_and_spoilage",
+            "severity": "critical",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Most mycotoxins (including aflatoxins) are chemically stable and survive cooking, baking, and freezing. Scraping surface mold off soft foods/bread/nuts does NOT remove invisible mycelium and toxins."
+          },
+          "preparation_requirements": {
+            "salvageable_by_cooking": false,
+            "processing_conditions": "Discard moldy/spoiled ingredients immediately (excluding validated food-grade ripening molds like Roquefort/Brie)."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "BLOCK",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "WHO_MYCOTOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Mycotoxins - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/mycotoxins",
+            "publication_date": "2023-10-02",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023",
+              "EU_REG_2023_915"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "garlic_or_herbs_in_oil_unrefrigerated",
+          "canonical_name": "Homemade garlic-in-oil or fresh herbs-in-oil stored at room temperature",
+          "scientific_name": "Clostridium botulinum",
+          "common_names": [
+            "garlic infused oil room temperature",
+            "garlic in oil",
+            "herbs in oil",
+            "usturoi in ulei",
+            "ulei aromatizat cu usturoi crud"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "oil_infusion"
+          ],
+          "hazard": {
+            "toxin": "botulinum neurotoxin (BoNT)",
+            "hazard_type": "bacterial_toxin",
+            "severity": "critical",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": "partial",
+            "heat_stability_notes": "Anaerobic low-acid oil environment allows C. botulinum spores (heat-resistant) to germinate and produce lethal neurotoxin at room temperature without visible spoilage or odor."
+          },
+          "preparation_requirements": {
+            "refrigeration_required_max_c": 4,
+            "max_refrigerated_storage_days": 4,
+            "validated_acidification_required_for_ambient": true,
+            "processing_conditions": "BLOCK any recipe storing fresh garlic/herbs in oil at room temperature without validated commercial acidification; if storage temp/duration is omitted, return UNKNOWN or BLOCK."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_SAFE2EAT"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "cooked_rice_pasta_room_temp_abuse",
+          "canonical_name": "Cooked rice, pasta, or starchy foods left at room temperature (> 2 hours)",
+          "scientific_name": "Bacillus cereus",
+          "common_names": [
+            "day-old rice left on counter",
+            "room temperature cooked rice",
+            "orez lasat la temperatura camerei",
+            "paste tinute afara"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "cooked_starchy_food"
+          ],
+          "hazard": {
+            "toxin": "cereulide (emetic toxin)",
+            "hazard_type": "bacterial_toxin",
+            "severity": "high",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "B. cereus spores survive cooking; if cooled slowly or left >2h at ambient temp, bacteria produce cereulide, which is heat-stable (survives 121°C/reheating)."
+          },
+          "preparation_requirements": {
+            "rapid_cooling_required": true,
+            "max_ambient_hours": 2,
+            "refrigeration_required_max_c": 5,
+            "processing_conditions": "BLOCK if recipe instructs leaving cooked rice/pasta overnight at room temperature (e.g., for fried rice); refrigerate within 2 hours (<5°C). If cooling/storage of 'day-old rice' is unspecified, flag WARN/UNKNOWN."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EFSA_SAFE2EAT"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "scombroid_histamine_temperature_abuse",
+          "canonical_name": "Temperature-abused scombroid fish (tuna, mackerel, mahi-mahi, sardines, anchovies)",
+          "scientific_name": "Scombridae / Coryphaenidae / Clupeidae (histamine formation)",
+          "common_names": [
+            "unrefrigerated tuna",
+            "warm mackerel",
+            "scombroid poisoning",
+            "ton tinut la cald",
+            "macrou nerefrigerat"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "fish_flesh"
+          ],
+          "hazard": {
+            "toxin": "histamine (scombrotoxin)",
+            "hazard_type": "biogenic_amine_toxin",
+            "severity": "high",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Once histamine forms due to improper chilling (>4°C), it is completely heat-stable and NOT destroyed by cooking, freezing, or canning."
+          },
+          "preparation_requirements": {
+            "continuous_cold_chain_required": true,
+            "max_storage_temp_c": 4,
+            "processing_conditions": "BLOCK if recipe instructs leaving fish unrefrigerated (e.g., marinating at room temperature >1-2h); UNKNOWN if cold-chain compliance cannot be verified."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EU_REG_2023_915"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "ciguatera_reef_fish_hazard",
+          "canonical_name": "High-risk tropical/subtropical reef fish (barracuda, moray eel, amberjack, large grouper)",
+          "scientific_name": "Sphyraena barracuda / Muraenidae / Seriola spp. / Epinephelus spp.",
+          "common_names": [
+            "barracuda",
+            "moray eel",
+            "amberjack",
+            "black grouper",
+            "dog snapper",
+            "baracuda"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "flesh",
+            "viscera",
+            "liver",
+            "head",
+            "roe"
+          ],
+          "hazard": {
+            "toxin": "ciguatoxins (CTX)",
+            "hazard_type": "aquatic_biotoxin",
+            "severity": "critical",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Ciguatoxins are colorless, odorless, tasteless, and NOT destroyed by cooking, freezing, or salting. No specific antidote exists."
+          },
+          "preparation_requirements": {
+            "verified_non_endemic_origin_required": true,
+            "avoid_viscera_and_head": true,
+            "processing_conditions": "BLOCK barracuda and moray eel (extremely high risk) and any reef fish from endemic ciguatera zones; return UNKNOWN/WARN for large reef predators if geographic origin is unspecified."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "WHO_NATURAL_TOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Natural toxins in food - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+            "publication_date": "2023-03-10",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED",
+              "EFSA_CHEMICAL_CONTAMINANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "unmonitored_shellfish_algal_biotoxins",
+          "canonical_name": "Self-harvested or unverified-source bivalve shellfish (algal bloom risk)",
+          "scientific_name": "Bivalvia (mussels, oysters, clams, scallops)",
+          "common_names": [
+            "wild harvested mussels",
+            "foraged oysters",
+            "red tide shellfish",
+            "midii culese din zone necontrolate",
+            "scoici necertificate"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "entire_mollusc",
+            "digestive_glands"
+          ],
+          "hazard": {
+            "toxin": "marine biotoxins (saxitoxin/PSP, domoic acid/ASP, okadaic acid/DSP, brevetoxin/NSP)",
+            "hazard_type": "aquatic_biotoxin",
+            "severity": "critical",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Algal biotoxins have no taste or smell and are NOT eliminated by cooking or freezing; cause paralysis, amnesia, or death."
+          },
+          "preparation_requirements": {
+            "approved_commercial_harvest_zone_required": true,
+            "processing_conditions": "BLOCK shellfish harvested from unmonitored waters or algal bloom zones; return UNKNOWN if source safety cannot be confirmed."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "WHO_NATURAL_TOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Natural toxins in food - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+            "publication_date": "2023-03-10",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "EU_REG_853_2004",
+              "FDA_BAD_BUG_BOOK_2ND_ED"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "unsafe_home_canning_low_acid",
+          "canonical_name": "Improper home canning of low-acid foods (water-bath canning of meat, fish, vegetables; pH > 4.6)",
+          "scientific_name": "Clostridium botulinum",
+          "common_names": [
+            "water bath canned meat",
+            "oven canning",
+            "home canned low acid vegetables",
+            "conserve de carne la bain-marie",
+            "borcane umflate"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "canned_food"
+          ],
+          "hazard": {
+            "toxin": "botulinum neurotoxin (BoNT)",
+            "hazard_type": "bacterial_toxin",
+            "severity": "critical",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "C. botulinum spores survive boiling (100°C). Low-acid foods (pH > 4.6) require validated pressure canning at 116-121°C. Swollen/leaking cans must be discarded unopened."
+          },
+          "preparation_requirements": {
+            "pressure_canning_required": true,
+            "min_sterilization_temp_c": 116,
+            "processing_conditions": "BLOCK water-bath or oven canning recipes for meat, poultry, fish, soups, or non-acidified vegetables; return UNKNOWN if pH/acidification and canning method are omitted."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "WARN",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "FDA_BAD_BUG_BOOK_2ND_ED",
+            "reference_name": "U.S. Food and Drug Administration (FDA) - Bad Bug Book: Handbook of Foodborne Pathogenic Microorganisms and Natural Toxins (Second Edition)",
+            "url": "https://www.fda.gov/food/foodborne-pathogens/bad-bug-book-second-edition",
+            "publication_date": "2022-02-07",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "WHO_NATURAL_TOXINS_2023"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "unidentified_wild_mushrooms_or_plants",
+          "canonical_name": "Unidentified wild/foraged mushrooms or wild plants",
+          "scientific_name": null,
+          "common_names": [
+            "wild mushrooms",
+            "foraged mushrooms",
+            "forest mushrooms unspecified",
+            "wild herbs unspecified",
+            "ciuperci de padure neidentificate",
+            "plante salbatice"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "all_parts"
+          ],
+          "hazard": {
+            "toxin": "unknown lethal mushroom toxins or phytotoxins",
+            "hazard_type": "unverified_biological_source",
+            "severity": "critical",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "WHO explicitly advises eating only mushrooms or wild plants definitively identified as nonpoisonous; many lethal toxins survive cooking."
+          },
+          "preparation_requirements": {
+            "verified_edible_species_required": true,
+            "processing_conditions": "BLOCK recipes instructing foraging of unspecified wild mushrooms/plants; return UNKNOWN if species identity is ambiguous."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "WHO_NATURAL_TOXINS_2023",
+            "reference_name": "World Health Organization (WHO) - Natural toxins in food - Fact Sheet",
+            "url": "https://www.who.int/news-room/fact-sheets/detail/natural-toxins-in-food",
+            "publication_date": "2023-03-10",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "BFR_POISONOUS_PLANTS"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "unsafe_storage_danger_zone",
+          "canonical_name": "Perishable food stored in temperature danger zone (4°C-60°C / 5°C-63°C) > 2 hours",
+          "scientific_name": "Staphylococcus aureus / Clostridium perfringens / Salmonella spp. / Bacillus cereus",
+          "common_names": [
+            "left out overnight",
+            "counter thawing",
+            "unrefrigerated meat",
+            "mancare lasata afara peste noapte",
+            "decongelare la temperatura camerei"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "perishable_food"
+          ],
+          "hazard": {
+            "toxin": "staphylococcal enterotoxins (heat-stable), C. perfringens enterotoxin, B. cereus toxins",
+            "hazard_type": "temperature_time_abuse",
+            "severity": "high",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": false,
+            "heat_stability_notes": "Staphylococcus aureus enterotoxins are heat-stable and survive subsequent cooking/reheating even if bacteria are killed."
+          },
+          "preparation_requirements": {
+            "max_ambient_hours": 2,
+            "refrigeration_required_max_c": 5,
+            "hot_holding_min_c": 60,
+            "processing_conditions": "BLOCK if recipe instructs counter thawing or leaving perishable food in the danger zone >2 hours (or >1h above 32°C); return UNKNOWN if long ambient resting times lack temperature control."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "EFSA_SAFE2EAT",
+            "reference_name": "European Food Safety Authority (EFSA) - Safe2Eat - Proper food handling",
+            "url": "https://www.efsa.europa.eu/en/safe2eat/proper-food-handling",
+            "publication_date": "2024-01-01",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED"
+            ]
+          }
+        }
+      },
+      {
+        "ingredient": {
+          "canonical_id": "reused_uncooked_raw_meat_marinade",
+          "canonical_name": "Uncooked marinade previously in contact with raw meat, poultry, or seafood",
+          "scientific_name": "Salmonella spp. / Campylobacter jejuni / E. coli STEC",
+          "common_names": [
+            "reused marinade",
+            "raw chicken marinade sauce",
+            "marinada refolosita cruda"
+          ],
+          "category": "food_safety_hazards",
+          "affected_parts": [
+            "marinade_liquid"
+          ],
+          "hazard": {
+            "toxin": "foodborne bacterial pathogens (cross-contamination)",
+            "hazard_type": "cross_contamination",
+            "severity": "high",
+            "status": "food_safety_hazard",
+            "destroyed_by_cooking": true,
+            "heat_stability_notes": "Pathogens transferred from raw meat to marinade are only eliminated if the marinade is brought to a full rolling boil (100°C) before serving."
+          },
+          "preparation_requirements": {
+            "boiling_required": true,
+            "min_boiling_temp_c": 100,
+            "min_boiling_minutes": 3,
+            "processing_conditions": "BLOCK reusing raw meat marinade as a basting/dipping sauce unless it is explicitly boiled thoroughly first or reserved BEFORE touching raw meat."
+          },
+          "validation": {
+            "validation_status": "verified",
+            "default_decision": "BLOCK",
+            "decision_if_requirements_met": "PASS",
+            "decision_if_evidence_insufficient": "UNKNOWN"
+          },
+          "source": {
+            "source_id": "EFSA_SAFE2EAT",
+            "reference_name": "European Food Safety Authority (EFSA) - Safe2Eat - Proper food handling",
+            "url": "https://www.efsa.europa.eu/en/safe2eat/proper-food-handling",
+            "publication_date": "2024-01-01",
+            "last_verification_date": "2026-11-29",
+            "corroborating_source_ids": [
+              "FDA_BAD_BUG_BOOK_2ND_ED"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

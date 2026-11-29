@@ -1,10 +1,15 @@
 """Nibble MCP server. Each tool is a thin wrapper; the logic lives in its owner's folder."""
+
+from typing import Any, Dict, List, Optional
+
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from backend.profiles import Profile, load_profile
 from rag.tool import SearchResult
 from rag.tool import search_recipes as _search_recipes
+from safety.allergens import check_allergens as _check_allergens
+from safety.check_safety import check_safety as _check_safety
 
 mcp = MCPServer("nibble")
 
@@ -27,6 +32,30 @@ def search_recipes(query: str, profile_id: str | None = None, exclude: list[str]
                                get_profile=load_profile)
     except (KeyError, ValueError) as e:   # unknown profile, bad k, unfilterable or unknown allergen
         raise ToolError(f"{type(e).__name__}: {e.args[0] if e.args else e}") from e
+
+
+@mcp.tool()
+def check_allergens(
+    ingredients: List[Any],
+    profile_allergens: List[str],
+    steps: Optional[List[Any]] = None,
+) -> Dict[str, Any]:
+    """Check recipe ingredients (and optional steps) against a profile's allergens."""
+    status, items = _check_allergens(
+        ingredients=ingredients,
+        profile_allergens=profile_allergens,
+        steps=steps,
+    )
+    return {
+        "status": status,
+        "items": items,
+    }
+
+
+@mcp.tool()
+def check_safety(recipe: Dict[str, Any]) -> Dict[str, Any]:
+    """Evaluate a recipe for toxicological, botanical, thermal and storage safety."""
+    return _check_safety(recipe)
 
 
 if __name__ == "__main__":

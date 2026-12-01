@@ -4,6 +4,7 @@ Run from the project root (Qdrant must be running: docker compose up -d):
     python -m rag.build_index --source eval              # 1,200 golden recipes, to test the pipeline
     python -m rag.build_index --source pool --recreate   # the full 23,395-recipe pool
     python -m rag.build_index --refresh                  # recompute allergens, status, tags and words (no embedding)
+    python -m rag.build_index --add-bm25                 # add BM25 vectors to the recipes already in the index
 Options: --limit N (first N recipes only), --batch-size N, --url URL (default from config.yaml).
 
 Re-running is safe: point IDs come from recipe_id, so existing recipes are overwritten, not duplicated.
@@ -16,12 +17,12 @@ from glob import glob
 from qdrant_client import models
 
 from recipe_eval import allergens as A
-
-from .common import DENSE, EMBED_DIM, MODEL_CACHE, SPARSE, get_client, get_model, point_id, settings
 from recipe_eval.normalize import ingredients_norm as norm_ingredients
 
-from .load import (ALLERGEN_NAMES, POOL_PATH, AllergenMismatch, allergen_status, chunk_text, load, read_allergen_file,
-                   recipe_tags, recipe_words)
+from .common import (DENSE, EMBED_DIM, MODEL_CACHE, SPARSE, get_client, get_model, get_sparse_model, point_id,
+                     settings)
+from .load import (ALLERGEN_NAMES, POOL_PATH, AllergenMismatch, allergen_status, bm25_text, chunk_text, load,
+                   read_allergen_file, recipe_tags, recipe_words)
 
 # Payload fields that filters use. Qdrant must index them BEFORE the bulk upload so filtered search stays fast.
 PAYLOAD_INDEXES = {
@@ -97,21 +98,46 @@ def token_report(texts):
           f"{over} of {len(lengths)} ({over / len(lengths):.1%}) over {MAX_TOKENS} and truncated")
 
 
+def sparse_vector(embedding):
+    """fastembed SparseEmbedding -> Qdrant SparseVector."""
+    return models.SparseVector(indices=embedding.indices.tolist(), values=embedding.values.tolist())
+
+
+def add_bm25(client, name, batch=512):
+    """Add the BM25 vector to every recipe already in the index, from its stored title and ingredient names. Only
+    the SPARSE vector is written: dense vectors and payloads stay as they are. Safe to rerun (it overwrites)."""
+    model, t0, done, offset = get_sparse_model(), time.perf_counter(), 0, None
+    while True:
+        points, offset = client.scroll(name, limit=batch, offset=offset, with_vectors=False,
+                                       with_payload=["title", "ingredient_names"])
+        if points:
+            sparse = model.embed([bm25_text(p.payload) for p in points], batch_size=batch)
+            client.update_vectors(name, wait=True, points=[
+                models.PointVectors(id=p.id, vector={SPARSE: sparse_vector(s)}) for p, s in zip(points, sparse)])
+        done += len(points)
+        print(f"  {done} recipes", end="\r", flush=True)
+        if offset is None:
+            break
+    print(f"\nadded BM25 vectors to {done} recipes in {time.perf_counter() - t0:.0f}s")
+
+
 def index_recipes(client, name, recipes, batch_size=64, report=True):
     """Embed recipes and upload them. Shortest first: each batch is padded to its longest text, so similar
     lengths per batch embed about 2x faster."""
     recipes = sorted(recipes, key=lambda r: len(chunk_text(r)))
     texts = [chunk_text(r) for r in recipes]
-    model = get_model()
+    model, sparse_model = get_model(), get_sparse_model()
     if report:
         token_report(texts)
     t1 = time.perf_counter()
     for start in range(0, len(recipes), batch_size):
         batch = recipes[start: start + batch_size]
         vectors = model.embed(texts[start: start + batch_size], batch_size=batch_size)
+        sparse = sparse_model.embed([bm25_text(r) for r in batch], batch_size=batch_size)
         client.upsert(name, wait=True, points=[
-            models.PointStruct(id=point_id(r["recipe_id"]), vector={DENSE: v.tolist()}, payload=payload(r))
-            for r, v in zip(batch, vectors)])
+            models.PointStruct(id=point_id(r["recipe_id"]), vector={DENSE: v.tolist(), SPARSE: sparse_vector(s)},
+                               payload=payload(r))
+            for r, v, s in zip(batch, vectors, sparse)])
         if report:
             done = start + len(batch)
             rate = done / (time.perf_counter() - t1)
@@ -197,12 +223,17 @@ def main():
     ap.add_argument("--refresh", action="store_true",
                     help="recompute allergens, status, tags and words of the recipes already in the index "
                          "(no embedding), then exit")
+    ap.add_argument("--add-bm25", action="store_true",
+                    help="add BM25 vectors to the recipes already in the index (no dense embedding), then exit")
     args = ap.parse_args()
 
     name = settings()["collection"]
     client = get_client(args.url)
-    if args.refresh:
-        refresh_fields(client, name)
+    if args.refresh or args.add_bm25:
+        if args.refresh:
+            refresh_fields(client, name)
+        if args.add_bm25:
+            add_bm25(client, name)
         return client
 
     t0 = time.perf_counter()

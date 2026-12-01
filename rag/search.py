@@ -6,6 +6,7 @@ From code (this is what the MCP search_recipes tool will call):
 
 From the command line (project root, Qdrant running):
     python -m rag.search "spicy chicken dinner" --no milk peanut -k 5
+    python -m rag.search "chicken rice spinach" --mode hybrid       # dense, bm25 or hybrid (experiment R3)
     python -m rag.search --check        # allergen filter test over every recipe in the index, then sample queries
 """
 import argparse
@@ -15,7 +16,7 @@ import sys
 from qdrant_client import models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from .common import DENSE, get_client, get_model, point_id, settings
+from .common import DENSE, SPARSE, get_client, get_model, get_sparse_model, point_id, settings
 from .load import ALLERGEN_NAMES
 
 # bge-small-en-v1.5 recommends this prefix for short queries against longer passages (recipes get no prefix).
@@ -45,6 +46,9 @@ DIET_TAGS = ("vegetarian", "vegan", "dairy_free", "gluten_free")
 BOOST_TAGS = ("high_protein", "high_carb", "low_carb", "keto", "low_calorie", "spicy")
 TAG_BOOST = 0.05      # added to the cosine score per requested boost tag a recipe has (scores mostly lie in 0.6-0.9)
 BOOST_POOL = 50       # how many filtered candidates are rescored when boost tags are given
+
+MODES = ("dense", "bm25", "hybrid")   # retrievers compared in experiment R3
+HYBRID_POOL = 50      # candidates taken from each of dense and BM25 before RRF fusion (section 3 diagram)
 
 
 class UnknownTag(ValueError):
@@ -175,21 +179,55 @@ def build_filter(exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=F
     return models.Filter(must=must or None, must_not=must_not or None)
 
 
+def _dense_query(query):
+    return next(iter(get_model().embed([QUERY_PREFIX + query]))).tolist()
+
+
+def _sparse_query(query):
+    """The query's BM25 vector, or None when nothing is left after stopwords ("what can I make?")."""
+    s = next(iter(get_sparse_model().query_embed(query)))
+    if not len(s.indices):
+        return None
+    return models.SparseVector(indices=s.indices.tolist(), values=s.values.tolist())
+
+
 def search(query, k=5, exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=False, dislikes=(),
-           tags=(), client=None, collection=None):
+           tags=(), mode="dense", client=None, collection=None):
     """Top-k recipes for a free-text query. Returns dicts: score plus the stored recipe payload.
 
+    mode (experiment R3): "dense" (cosine on the full recipe text), "bm25" (keywords in the title and ingredient
+    names) or "hybrid" (the best HYBRID_POOL of each, fused by rank with RRF). Every mode applies the same filters.
+
     Diet tags in `tags` are filters; boost tags rescore the best BOOST_POOL filtered recipes, adding TAG_BOOST per
-    matched tag to the cosine score (the score is then no longer a pure cosine similarity)."""
+    matched tag to the cosine score (the score is then no longer a pure cosine similarity). Boosts are tuned for
+    cosine scores, so they work in dense mode only."""
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {', '.join(MODES)}, got {mode!r}")
     client = client or get_client()
     collection = collection or settings()["collection"]
     diet, boost = normalize_tags(tags)
-    vector = next(iter(get_model().embed([QUERY_PREFIX + query]))).tolist()
+    if boost and mode != "dense":
+        raise ValueError(f"tag boosts ({', '.join(boost)}) are tuned for dense scores; in {mode} mode put mood "
+                         f"words in the query instead")
     flt = build_filter(exclude_allergens, exclude_recipe_ids, exclude_eval_set, dislikes, diet)
-    if not boost:
-        res = client.query_points(collection_name=collection, query=vector, using=DENSE, limit=k, with_payload=True,
-                                  query_filter=flt)
+    sparse = _sparse_query(query) if mode != "dense" else None
+    if mode == "bm25" and sparse is None:
+        return []   # no keyword in the query, so BM25 has nothing to match
+    if mode == "bm25":
+        res = client.query_points(collection_name=collection, query=sparse, using=SPARSE, limit=k,
+                                  with_payload=True, query_filter=flt)
+    elif mode == "hybrid" and sparse is not None:
+        pool = max(HYBRID_POOL, k)
+        res = client.query_points(
+            collection_name=collection, limit=k, with_payload=True,
+            prefetch=[models.Prefetch(query=_dense_query(query), using=DENSE, filter=flt, limit=pool),
+                      models.Prefetch(query=sparse, using=SPARSE, filter=flt, limit=pool)],
+            query=models.FusionQuery(fusion=models.Fusion.RRF))
+    elif not boost:   # dense, or hybrid with no keyword in the query (dense alone is then the fused ranking)
+        res = client.query_points(collection_name=collection, query=_dense_query(query), using=DENSE, limit=k,
+                                  with_payload=True, query_filter=flt)
     else:
+        vector = _dense_query(query)
         bonus = [models.MultExpression(mult=[TAG_BOOST, models.FieldCondition(key="tags",
                                                                               match=models.MatchValue(value=t))])
                  for t in boost]
@@ -242,20 +280,44 @@ CHECK_QUERIES = {
 }
 
 
-def check_allergen_filter(k=20, client=None, collection=None):
+def index_bm25_count(client=None, collection=None):
+    """How many recipes in the index have a BM25 vector."""
+    client = client or get_client()
+    collection = collection or settings()["collection"]
+    flt = models.Filter(must=[models.HasVectorCondition(has_vector=SPARSE)])
+    return client.count(collection, count_filter=flt, exact=True).count
+
+
+def check_allergen_filter(k=20, mode="dense", client=None, collection=None):
     """For each allergen, search without and with the filter. 'leaks' must be 0 everywhere. Returns True if it passes."""
-    print(f"{'allergen':<11} {'query':<26} {'unfiltered hits with it':>24} {'filtered leaks':>15}")
+    print(f"[{mode}] {'allergen':<11} {'query':<26} {'unfiltered hits with it':>24} {'filtered leaks':>15}")
     ok = True
     for allergen, queries in CHECK_QUERIES.items():
         for q in queries:
-            plain = search(q, k=k, client=client, collection=collection)
-            safe = search(q, k=k, exclude_allergens=[allergen], client=client, collection=collection)
+            plain = search(q, k=k, mode=mode, client=client, collection=collection)
+            safe = search(q, k=k, exclude_allergens=[allergen], mode=mode, client=client, collection=collection)
             with_it = sum(allergen in h["allergens"] for h in plain)
             leaks = sum(allergen in h["allergens"] for h in safe)
             ok &= leaks == 0
-            print(f"{allergen:<11} {q:<26} {with_it:>21}/{len(plain):<2} {leaks:>15}{'' if leaks == 0 else '  <-- LEAK'}")
-    print("PASS: no excluded allergen came back" if ok else "FAIL: an excluded allergen came back")
+            print(f"{'':<{len(mode) + 3}}{allergen:<11} {q:<26} {with_it:>21}/{len(plain):<2} {leaks:>15}{'' if leaks == 0 else '  <-- LEAK'}")
+    print(f"[{mode}] " + ("PASS: no excluded allergen came back" if ok else "FAIL: an excluded allergen came back"))
     return ok
+
+
+def check_bm25(client=None, collection=None):
+    """Which modes --check can test: all three if every recipe has a BM25 vector, dense only if none has (BM25 not
+    added yet). Some but not all is a failure: BM25 and hybrid would silently miss those recipes."""
+    client = client or get_client()
+    collection = collection or settings()["collection"]
+    n, total = index_bm25_count(client, collection), client.count(collection, exact=True).count
+    if n == total:
+        print(f"BM25 vectors: {n}/{total}")
+        return True, MODES
+    if n == 0:
+        print("BM25 vectors: none yet (python -m rag.build_index --add-bm25), so only dense mode is checked")
+        return True, ("dense",)
+    print(f"BM25 vectors: {n}/{total}  <-- INCOMPLETE: rerun python -m rag.build_index --add-bm25")
+    return False, ("dense",)
 
 
 # Typical multi-allergen profiles, checked on top of every single allergen.
@@ -345,6 +407,7 @@ def main():
     ap.add_argument("-k", type=int, default=5)
     ap.add_argument("--no", nargs="+", default=[], metavar="ALLERGEN", help="allergens to exclude, e.g. --no milk peanut")
     ap.add_argument("--exclude-eval", action="store_true", help="leave out the 1,200 test-set recipes")
+    ap.add_argument("--mode", choices=MODES, default="dense", help="retriever (experiment R3)")
     ap.add_argument("--tags", nargs="+", default=[], metavar="TAG",
                     help=f"diet tags filter ({', '.join(DIET_TAGS)}); the others boost ({', '.join(BOOST_TAGS)})")
     ap.add_argument("--check", action="store_true", help="run the allergen filter tests (whole index, then sample queries)")
@@ -352,12 +415,16 @@ def main():
     if args.check:
         exact = check_allergen_filter_exhaustive()
         print()
-        sample = check_allergen_filter()
-        sys.exit(0 if exact and sample else 1)
+        bm25_ok, modes = check_bm25()
+        sample = True
+        for mode in modes:
+            print()
+            sample &= check_allergen_filter(mode=mode)
+        sys.exit(0 if exact and bm25_ok and sample else 1)
     if not args.query:
         ap.error("give a query, or --check")
     _print_hits(search(args.query, k=args.k, exclude_allergens=args.no, exclude_eval_set=args.exclude_eval,
-                       tags=args.tags))
+                       tags=args.tags, mode=args.mode))
 
 
 if __name__ == "__main__":

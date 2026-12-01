@@ -14,10 +14,11 @@ from unittest import mock
 
 from qdrant_client import models
 
-from rag.build_index import create_collection, index_recipes, refresh_fields
-from rag.common import get_client, point_id
+from rag.build_index import add_bm25, create_collection, index_recipes, refresh_fields
+from rag.common import SPARSE, get_client, point_id
 from rag.load import ALLERGEN_NAMES, load_eval
-from rag.search import UnfilterableAllergen, UnknownAllergen, UnknownTag, allergen_key, mentions, word_forms
+from rag.search import (MODES, UnfilterableAllergen, UnknownAllergen, UnknownTag, allergen_key, index_bm25_count,
+                        mentions, search, word_forms)
 from rag.load import recipe_words
 from rag.tool import search_recipes
 
@@ -206,6 +207,60 @@ class SearchRecipesTest(unittest.TestCase):
     def test_unknown_tag_raises(self):
         with self.assertRaises(UnknownTag):
             self.run_tool("soup", tags=["crunchy"])
+
+    def search(self, query, **kw):
+        return search(query, client=self.client, collection=COLLECTION, **kw)
+
+    def test_every_mode_finds_a_recipe_by_its_title(self):
+        for r in self.recipes[:20]:
+            for mode in MODES:
+                ids = [h["recipe_id"] for h in self.search(r["title"], k=5, mode=mode)]
+                self.assertIn(r["recipe_id"], ids, f"{mode}: {r['title']}")
+
+    def test_every_mode_applies_the_hard_filters(self):
+        for mode in MODES:
+            found = 0
+            for query in ("creamy cheese pasta", "butter cake", "peanut butter cookies", "salad"):
+                # BM25 only returns recipes sharing a word with the query, so it may return fewer than k (or none)
+                hits = self.search(query, k=10, mode=mode, exclude_allergens=["dairy", "peanuts"],
+                                   dislikes=["mushrooms"], tags=["vegetarian"])
+                found += len(hits)
+                for h in hits:
+                    self.assertFalse({"milk", "peanut"} & set(h["allergens"]), f"{mode}: {h['recipe_id']}")
+                    self.assertEqual(h["allergen_status"], "verified")
+                    self.assertIn("vegetarian", h["tags"])
+                    self.assertFalse(mentions(h["words"], "mushrooms"))
+            self.assertGreater(found, 0, mode)
+
+    def test_hybrid_returns_k_different_recipes(self):
+        hits = self.search("chicken rice spinach", k=10, mode="hybrid")
+        self.assertEqual(len({h["recipe_id"] for h in hits}), 10)
+        self.assertEqual([h["score"] for h in hits], sorted((h["score"] for h in hits), reverse=True))
+
+    def test_bm25_matches_title_and_ingredient_words(self):
+        hits = self.search("chicken", k=10, mode="bm25")
+        self.assertEqual(len(hits), 10)
+        for h in hits:
+            text = (h["title"] + " " + " ".join(h["ingredient_names"])).lower()
+            self.assertIn("chicken", text, h["title"])
+
+    def test_bm25_query_without_keywords_returns_nothing(self):
+        self.assertEqual(self.search("what is the", k=5, mode="bm25"), [])
+        self.assertEqual(len(self.search("what is the", k=5, mode="hybrid")), 5)   # falls back to dense
+
+    def test_bad_mode_and_boosts_outside_dense_raise(self):
+        with self.assertRaises(ValueError):
+            self.search("soup", mode="sparse")
+        with self.assertRaises(ValueError):
+            self.search("soup", mode="hybrid", tags=["spicy"])
+
+    def test_add_bm25_fills_missing_vectors(self):
+        pid = point_id(self.recipes[1]["recipe_id"])
+        self.client.delete_vectors(COLLECTION, vectors=[SPARSE], points=[pid], wait=True)
+        self.assertEqual(index_bm25_count(self.client, COLLECTION), len(self.recipes) - 1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            add_bm25(self.client, COLLECTION)
+        self.assertEqual(index_bm25_count(self.client, COLLECTION), len(self.recipes))
 
     def test_word_forms(self):
         self.assertTrue(word_forms("Mushrooms") >= {"mushrooms", "mushroom"})

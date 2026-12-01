@@ -65,6 +65,19 @@ python -m rag.build_index --refresh
 
 Until then, search refuses the new allergen rather than return recipes that weren't checked for it.
 
+**BM25 vectors** (for experiment R3). New builds add them automatically. To add them to an index built before BM25
+existed, without re-embedding anything (a few minutes; the first run downloads the `Qdrant/bm25` model, about 10 MB,
+into `.cache/`):
+
+```
+python -m rag.build_index --add-bm25
+```
+
+BM25 indexes only the title and ingredient names. Search then takes `--mode dense` (default), `bm25` or `hybrid`
+(dense top 50 and BM25 top 50 fused by rank with RRF); every mode applies the same filters. BM25 only returns recipes
+that share a word with the query, so it can return fewer than k. Tag boosts are tuned for dense scores and raise an
+error in the other modes.
+
 **6. Check the allergen filter** (after every rebuild or refresh):
 
 ```
@@ -72,7 +85,8 @@ python -m rag.search --check
 ```
 
 It checks every recipe in the index: stored allergens must match the recipe's own text, `allergen_status` must match
-the allergen file, stored tags must match the current tag rules, and for each allergen (and
+the allergen file, stored tags must match the current tag rules, every recipe must have a BM25 vector (or none yet),
+the sample queries run in every available mode, and for each allergen (and
 some common combinations) the recipes that pass the filter must be exactly the safe ones. It exits with code 1 on any
 failure.
 

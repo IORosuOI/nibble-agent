@@ -199,6 +199,12 @@ def load(source):
     return {"eval": load_eval, "pool": load_pool}[source]()
 
 
+def bm25_text(r):
+    """The text BM25 indexes for one recipe: title and ingredient names only (section 3.1), so a pantry search for
+    "chicken" matches recipes built on chicken, not ones that mention it once in the steps."""
+    return f"{r['title']}\n{', '.join(r['ingredient_names'])}"
+
+
 def chunk_text(r):
     """The text that is embedded for one recipe (one chunk per recipe, see section 3)."""
     return (f"{r['title']}\n"

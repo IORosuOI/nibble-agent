@@ -232,6 +232,8 @@ def main():
     if args.refresh or args.add_bm25:
         if args.refresh:
             refresh_fields(client, name)
+            from .chunking import sync_chunk_payloads
+            sync_chunk_payloads(client, name)   # the R1 chunk collections carry copies of the filter fields
         if args.add_bm25:
             add_bm25(client, name)
         return client

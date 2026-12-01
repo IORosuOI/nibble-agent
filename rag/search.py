@@ -16,7 +16,7 @@ import sys
 from qdrant_client import models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from .common import DENSE, SPARSE, get_client, get_model, get_sparse_model, point_id, settings
+from .common import DENSE, SPARSE, get_client, get_model, get_sparse_model, settings
 from .load import ALLERGEN_NAMES
 
 # bge-small-en-v1.5 recommends this prefix for short queries against longer passages (recipes get no prefix).
@@ -169,8 +169,8 @@ def build_filter(exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=F
         # list could be vouched for (section 3.3).
         must.append(models.FieldCondition(key="allergen_status", match=models.MatchValue(value="verified")))
     must += [models.FieldCondition(key="tags", match=models.MatchValue(value=t)) for t in diet_tags]
-    if exclude_recipe_ids:
-        must_not.append(models.HasIdCondition(has_id=[point_id(i) for i in exclude_recipe_ids]))
+    if exclude_recipe_ids:   # by recipe_id, not point ID, so it also works on chunk collections (rag.chunking)
+        must_not.append(models.FieldCondition(key="recipe_id", match=models.MatchAny(any=list(exclude_recipe_ids))))
     if exclude_eval_set:
         must_not.append(models.FieldCondition(key="eval_holdout", match=models.MatchValue(value=True)))
     must_not += dislike_conditions(dislikes)
@@ -192,11 +192,14 @@ def _sparse_query(query):
 
 
 def search(query, k=5, exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=False, dislikes=(),
-           tags=(), mode="dense", client=None, collection=None):
+           tags=(), mode="dense", chunking="recipe", client=None, collection=None):
     """Top-k recipes for a free-text query. Returns dicts: score plus the stored recipe payload.
 
     mode (experiment R3): "dense" (cosine on the full recipe text), "bm25" (keywords in the title and ingredient
     names) or "hybrid" (the best HYBRID_POOL of each, fused by rank with RRF). Every mode applies the same filters.
+
+    chunking (experiment R1): "recipe" (one chunk per recipe, the main collection), "sections" or "fixed256" (see
+    rag.chunking; dense only, best chunk per recipe, whole recipes returned, with `matched_chunk`).
 
     Diet tags in `tags` are filters; boost tags rescore the best BOOST_POOL filtered recipes, adding TAG_BOOST per
     matched tag to the cosine score (the score is then no longer a pure cosine similarity). Boosts are tuned for
@@ -210,6 +213,12 @@ def search(query, k=5, exclude_allergens=(), exclude_recipe_ids=(), exclude_eval
         raise ValueError(f"tag boosts ({', '.join(boost)}) are tuned for dense scores; in {mode} mode put mood "
                          f"words in the query instead")
     flt = build_filter(exclude_allergens, exclude_recipe_ids, exclude_eval_set, dislikes, diet)
+    if chunking != "recipe":
+        from .chunking import collection_name, search_chunks
+        collection_name(chunking)   # raises on an unknown chunking
+        if mode != "dense" or boost:
+            raise ValueError("the R1 chunk collections support dense search without tag boosts only")
+        return search_chunks(_dense_query(query), k, flt, chunking, client, collection)
     sparse = _sparse_query(query) if mode != "dense" else None
     if mode == "bm25" and sparse is None:
         return []   # no keyword in the query, so BM25 has nothing to match
@@ -288,19 +297,22 @@ def index_bm25_count(client=None, collection=None):
     return client.count(collection, count_filter=flt, exact=True).count
 
 
-def check_allergen_filter(k=20, mode="dense", client=None, collection=None):
+def check_allergen_filter(k=20, mode="dense", chunking="recipe", client=None, collection=None):
     """For each allergen, search without and with the filter. 'leaks' must be 0 everywhere. Returns True if it passes."""
-    print(f"[{mode}] {'allergen':<11} {'query':<26} {'unfiltered hits with it':>24} {'filtered leaks':>15}")
+    label = mode if chunking == "recipe" else f"{chunking}"
+    mode = mode if chunking == "recipe" else "dense"
+    kw = dict(k=k, mode=mode, chunking=chunking, client=client, collection=collection)
+    print(f"[{label}] {'allergen':<11} {'query':<26} {'unfiltered hits with it':>24} {'filtered leaks':>15}")
     ok = True
     for allergen, queries in CHECK_QUERIES.items():
         for q in queries:
-            plain = search(q, k=k, mode=mode, client=client, collection=collection)
-            safe = search(q, k=k, exclude_allergens=[allergen], mode=mode, client=client, collection=collection)
+            plain = search(q, **kw)
+            safe = search(q, exclude_allergens=[allergen], **kw)
             with_it = sum(allergen in h["allergens"] for h in plain)
             leaks = sum(allergen in h["allergens"] for h in safe)
             ok &= leaks == 0
-            print(f"{'':<{len(mode) + 3}}{allergen:<11} {q:<26} {with_it:>21}/{len(plain):<2} {leaks:>15}{'' if leaks == 0 else '  <-- LEAK'}")
-    print(f"[{mode}] " + ("PASS: no excluded allergen came back" if ok else "FAIL: an excluded allergen came back"))
+            print(f"{'':<{len(label) + 3}}{allergen:<11} {q:<26} {with_it:>21}/{len(plain):<2} {leaks:>15}{'' if leaks == 0 else '  <-- LEAK'}")
+    print(f"[{label}] " + ("PASS: no excluded allergen came back" if ok else "FAIL: an excluded allergen came back"))
     return ok
 
 
@@ -408,6 +420,8 @@ def main():
     ap.add_argument("--no", nargs="+", default=[], metavar="ALLERGEN", help="allergens to exclude, e.g. --no milk peanut")
     ap.add_argument("--exclude-eval", action="store_true", help="leave out the 1,200 test-set recipes")
     ap.add_argument("--mode", choices=MODES, default="dense", help="retriever (experiment R3)")
+    ap.add_argument("--chunking", choices=("recipe", "sections", "fixed256"), default="recipe",
+                    help="chunk collection (experiment R1; dense only)")
     ap.add_argument("--tags", nargs="+", default=[], metavar="TAG",
                     help=f"diet tags filter ({', '.join(DIET_TAGS)}); the others boost ({', '.join(BOOST_TAGS)})")
     ap.add_argument("--check", action="store_true", help="run the allergen filter tests (whole index, then sample queries)")
@@ -416,15 +430,21 @@ def main():
         exact = check_allergen_filter_exhaustive()
         print()
         bm25_ok, modes = check_bm25()
+        from .chunking import CHUNKINGS, check_chunks, collection_name
+        chunks_ok = check_chunks()
         sample = True
         for mode in modes:
             print()
             sample &= check_allergen_filter(mode=mode)
-        sys.exit(0 if exact and bm25_ok and sample else 1)
+        for chunking in CHUNKINGS[1:]:
+            if get_client().collection_exists(collection_name(chunking)):
+                print()
+                sample &= check_allergen_filter(chunking=chunking)
+        sys.exit(0 if exact and bm25_ok and chunks_ok and sample else 1)
     if not args.query:
         ap.error("give a query, or --check")
     _print_hits(search(args.query, k=args.k, exclude_allergens=args.no, exclude_eval_set=args.exclude_eval,
-                       tags=args.tags, mode=args.mode))
+                       tags=args.tags, mode=args.mode, chunking=args.chunking))
 
 
 if __name__ == "__main__":

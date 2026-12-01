@@ -78,6 +78,19 @@ BM25 indexes only the title and ingredient names. Search then takes `--mode dens
 that share a word with the query, so it can return fewer than k. Tag boosts are tuned for dense scores and raise an
 error in the other modes.
 
+**Chunk collections** (for experiment R1). Two other ways to chunk the same recipes, each in its own collection
+next to the main one, built from the main collection's stored recipes (about 40 minutes each):
+
+```
+python -m rag.chunking --build sections    # recipes_sections: title + ingredients, and title + directions
+python -m rag.chunking --build fixed256    # recipes_fixed256: 256-token windows with 64 tokens of overlap
+python -m rag.search "chicken rice spinach" --chunking sections
+```
+
+Search on them is dense only: the best chunk per recipe counts, and whole recipes come back (read from the main
+collection, with `matched_chunk`). Every chunk carries its recipe's filter fields, so the filters are the same;
+`--refresh` re-copies them to every chunk collection, and `--check` verifies them.
+
 **6. Check the allergen filter** (after every rebuild or refresh):
 
 ```
@@ -135,7 +148,8 @@ python -m unittest discover -s tests -t . -v
 | `common.py` | Settings (Qdrant URL and collection from `config.yaml`), embedding model, point IDs |
 | `load.py` | Reads the pool or the test set into one shape; adds tags, allergens, the word list and the test-set flag; builds the text that is embedded |
 | `build_index.py` | Creates the collection and payload indexes, embeds every recipe, uploads; `--refresh` re-tags in place |
-| `search.py` | Search with filters (allergens, dislikes, recipes already shown, test set) and the allergen filter checks |
+| `search.py` | Search with filters (allergens, dislikes, diet tags, recipes already shown, test set) in dense, BM25 or hybrid mode, and the allergen filter checks |
+| `chunking.py` | The R1 chunk collections (`sections`, `fixed256`): build, grouped search, payload sync and check |
 | `tool.py` | `search_recipes`: profile in, top k safe recipes out (wrapped by `mcp_server/server.py`) |
 | `../tests/test_rag_tool.py` | Tests for the tool, on an in-memory index |
 

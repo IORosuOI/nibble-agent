@@ -15,8 +15,10 @@ from unittest import mock
 from qdrant_client import models
 
 from rag.build_index import add_bm25, create_collection, index_recipes, refresh_fields
+from rag.chunking import (CHUNKINGS, WINDOW, _tokenizer, build_chunks, check_chunks, collection_name, fixed_chunks,
+                          section_chunks, sync_chunk_payloads)
 from rag.common import SPARSE, get_client, point_id
-from rag.load import ALLERGEN_NAMES, load_eval
+from rag.load import ALLERGEN_NAMES, chunk_text, load_eval
 from rag.search import (MODES, UnfilterableAllergen, UnknownAllergen, UnknownTag, allergen_key, index_bm25_count,
                         mentions, search, word_forms)
 from rag.load import recipe_words
@@ -54,6 +56,8 @@ class SearchRecipesTest(unittest.TestCase):
             cls.recipes = load_eval()[:150]
             create_collection(cls.client, COLLECTION)
             index_recipes(cls.client, COLLECTION, cls.recipes, report=False)
+            for chunking in ("sections", "fixed256"):
+                build_chunks(cls.client, chunking, main=COLLECTION, report=False)
 
     def run_tool(self, query, **kw):
         kw.setdefault("exclude_eval_set", False)   # every recipe here is a golden one
@@ -261,6 +265,68 @@ class SearchRecipesTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             add_bm25(self.client, COLLECTION)
         self.assertEqual(index_bm25_count(self.client, COLLECTION), len(self.recipes))
+
+    def test_every_chunking_finds_a_recipe_by_its_title(self):
+        for chunking in CHUNKINGS:
+            found = sum(r["recipe_id"] in [h["recipe_id"] for h in self.search(r["title"], k=5, chunking=chunking)]
+                        for r in self.recipes[:20])
+            self.assertGreaterEqual(found, 18, chunking)   # a title alone is a weak query for a mid-recipe window
+
+    def test_chunked_search_returns_k_whole_recipes(self):
+        for chunking in ("sections", "fixed256"):
+            hits = self.search("chicken rice spinach", k=10, chunking=chunking)
+            self.assertEqual(len({h["recipe_id"] for h in hits}), 10, chunking)
+            for h in hits:
+                self.assertIn("ingredients", h)       # the full recipe, read from the main collection
+                self.assertIsNotNone(h["matched_chunk"])
+            self.assertEqual([h["score"] for h in hits], sorted((h["score"] for h in hits), reverse=True))
+
+    def test_chunked_search_applies_the_hard_filters(self):
+        shown = [h["recipe_id"] for h in self.search("pasta", k=3, chunking="sections")]
+        for chunking in ("sections", "fixed256"):
+            for query in ("creamy cheese pasta", "butter cake", "pasta"):
+                hits = self.search(query, k=10, chunking=chunking, exclude_allergens=["dairy", "peanuts"],
+                                   dislikes=["mushrooms"], tags=["vegetarian"], exclude_recipe_ids=shown)
+                self.assertTrue(hits, f"{chunking}: {query}")
+                for h in hits:
+                    self.assertFalse({"milk", "peanut"} & set(h["allergens"]), f"{chunking}: {h['recipe_id']}")
+                    self.assertEqual(h["allergen_status"], "verified")
+                    self.assertIn("vegetarian", h["tags"])
+                    self.assertFalse(mentions(h["words"], "mushrooms"))
+                    self.assertNotIn(h["recipe_id"], shown)
+
+    def test_chunk_texts(self):
+        r = self.recipes[0]
+        self.assertEqual(len(section_chunks(r)), 2)
+        self.assertTrue(all(c.startswith(r["title"]) for c in section_chunks(r)))
+        long = max(self.recipes, key=lambda x: len(chunk_text(x)))
+        tok = _tokenizer()
+        windows = fixed_chunks(long, tok)
+        self.assertGreater(len(windows), 1)
+        lengths = [len(tok.encode(w, add_special_tokens=False).ids) for w in windows]
+        self.assertTrue(all(n <= WINDOW + 5 for n in lengths), lengths)   # decode/encode may shift a few tokens
+        self.assertEqual(fixed_chunks({"title": "Tea", "ingredient_names": ["tea"], "steps": ["Brew."]}, tok)[0][:3],
+                         "tea")
+
+    def test_refresh_sync_keeps_chunks_in_step(self):
+        rid = self.recipes[2]["recipe_id"]
+        name = collection_name("sections", COLLECTION)
+        self.client.set_payload(COLLECTION, {"allergen_status": "unverified"}, points=[point_id(rid)], wait=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(check_chunks(self.client, COLLECTION))   # chunks still say "verified"
+            sync_chunk_payloads(self.client, COLLECTION)
+            self.assertTrue(check_chunks(self.client, COLLECTION))
+        chunk = self.client.retrieve(name, [point_id(f"{rid}#0")], with_payload=True)[0]
+        self.assertEqual(chunk.payload["allergen_status"], "unverified")
+        with contextlib.redirect_stdout(io.StringIO()):   # put it back for the other tests
+            refresh_fields(self.client, COLLECTION)
+            sync_chunk_payloads(self.client, COLLECTION)
+
+    def test_bad_chunking_and_modes_raise(self):
+        with self.assertRaises(ValueError):
+            self.search("soup", chunking="paragraphs")
+        with self.assertRaises(ValueError):
+            self.search("soup", chunking="sections", mode="hybrid")
 
     def test_word_forms(self):
         self.assertTrue(word_forms("Mushrooms") >= {"mushrooms", "mushroom"})

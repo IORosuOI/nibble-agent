@@ -521,8 +521,8 @@ Hugging Face TRL supports this type of training through its SFTTrainer, which su
 | **Component** | **Choice** |
 |:---|:---|
 | Primary SLM | Qwen3.5-4B |
-| Comparative SLM | Granite 4.2-3B |
-| Additional baseline | Ministral 3-3B |
+| Pilot and speed baseline | Qwen3.5-0.8B |
+| Additional baseline | Qwen3.5-2B (base model only) |
 | Fine-tuning method | QLoRA |
 | Fine-tuning framework | Hugging Face TRL + PEFT |
 | Training objective | Supervised Fine-Tuning |
@@ -533,6 +533,22 @@ Hugging Face TRL supports this type of training through its SFTTrainer, which su
 | Retrieval | Separate RAG pipeline |
 | Safety | Deterministic validation services |
 | Evaluation | Golden dataset (section 2), including the planned adversarial safety cases |
+
+#### **Base model benchmark (Dec 1, 2026)**
+
+Three sizes of the same model family were compared, so that the result shows the effect of model size alone. Each model answered the same 50 cases from the golden set v2 (12 allergen traps, 10 allergen-clean requests, 8 dislike traps, 8 cravings, 7 impossible requests, 5 conflicting moods), with the shared prompt from `recipe_eval/prompt.py`, thinking disabled, served by Ollama on an Apple M4 with 16 GB. The script is `scripts/benchmark_models.py`; every answer is saved in `results/`.
+
+| **Model** | **Median time per answer** | **Valid JSON** | **Mean score** | **Allergen-clean score** | **Impossible requests refused** | **Leak rate** |
+|:---|:---|:---|:---|:---|:---|:---|
+| Qwen3.5-0.8B | 4.2 s | 92% | 0.39 | 0.68 | 0 of 7 | 30% |
+| Qwen3.5-2B | 7.2 s | 92% | 0.42 | 0.36 | 6 of 7 | 13% |
+| Qwen3.5-4B | 13.7 s | 100% | 0.48 | 0.68 | 5 of 7 | 30% |
+
+- The models ran without retrieval and without the safety checks. The leak rates show why allergen safety is enforced in code (section 0) and not left to the model.
+- Every model scored 0 on the conflicting-mood cases: they expect a warning that the prompt does not ask for. This is a scorer issue, to be fixed in section 2.
+- This is one run on 50 cases; differences of a few hundredths are within noise. The clear signals are JSON validity and refusal behaviour.
+
+**Decision:** Qwen3.5-4B stays the primary model. It returned valid JSON on every case, had the highest score, answered normal requests and refused most impossible ones. Qwen3.5-2B refused too often (half of the normal requests failed). Qwen3.5-0.8B is three times faster and as good on normal requests, but it never refused an impossible request and broke the JSON format in 8% of the cases; it is used for the week 12 pilot run, which tests the training pipeline at low cost. Latency is measured again on the RTX 3070 Ti, where the demo runs. Granite 4.2-3B and Ministral 3-3B were not benchmarked: comparing sizes within one family was preferred.
 
 <!-- END 5 -->
 
@@ -924,9 +940,9 @@ The plan runs from week 7 (Nov 9) to the final presentation in week 14 (Jan 11�
 | R1 chunking, R3 retriever type | Mihai | 9 (run), 10 (scored) |
 | R4 query rewriting | Mihai | 10 |
 | R2 embedding model, R5 reranking, R6 context size | Mihai | Only if time allows *(cuttable)* |
-| Base SLM comparison on the golden set | To be confirmed | 9 |
-| Pilot QLoRA run | Luca, Marius | 12 |
-| Full QLoRA training | Luca | Break |
+| Base SLM comparison on the golden set | Luca | 10 (Dec 1; results in section 5) |
+| Pilot QLoRA run (Qwen3.5-0.8B) | Luca, Marius | 12 |
+| Full QLoRA training (Qwen3.5-4B) | Luca | Break |
 | Base vs fine-tuned SLM | Vlad | 13 |
 
 ### If we fall behind
@@ -948,5 +964,9 @@ Changes to this plan are recorded here through PRs, with the reason for each cha
 | 2026-11-15 | `score_pairing` is left out of the training tool set (#22) | The tool is built after the training traces are logged |
 | 2026-11-15 | The week 12 pilot must produce a working adapter and test sequence length and memory; the full run is checked before Jan 4 (#22) | The full run is the only path to the fine-tuned model, on 8 GB of VRAM |
 | 2026-11-15 | The weeks 8–9 progress check shows the work done so far (#22) | The nutrition warning step is built in week 9 |
+| 2026-12-01 | The base SLM benchmark ran on Dec 1 instead of week 9; Luca also took over the benchmark subset (#30, #32) | The local model setup slipped by two days; the benchmark uses golden set v2 and its scorer directly |
+| 2026-12-01 | Qwen3.5-4B stays the primary model; Qwen3.5-0.8B and Qwen3.5-2B replace Granite 4.2-3B and Ministral 3-3B as baselines (#30) | Sizes within one family isolate the effect of model size; results in section 5 |
+| 2026-12-01 | The week 12 pilot QLoRA run uses Qwen3.5-0.8B; the full run over the break uses Qwen3.5-4B (#30) | The pilot tests the training pipeline at low cost |
+| 2026-12-01 | Week 9 reassignments: Răzvan takes the recipe pool download, `ui/API.md`, then UI wiring, the scraper, nutrition thresholds (moved from Marius) and training examples; Marius builds `check_allergens` and `check_safety` in week 9 (#28, #29, #33, #34) | Răzvan's week 7–8 data tasks were already covered by the week 8 golden-set work; Marius's weeks 10–11 are review-only in this plan |
 
 <!-- END 7 -->

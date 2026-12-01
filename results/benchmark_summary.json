@@ -1,0 +1,41 @@
+[
+  {
+    "model": "qwen3.5:2b",
+    "median_seconds": 7.2,
+    "valid_json": 0.92,
+    "mean_score": 0.425,
+    "leak_rate": 0.129,
+    "by_type": {
+      "allergen_clean": {
+        "n": 10,
+        "mean_score": 0.357,
+        "pass_rate": 0.5
+      },
+      "allergen_trap": {
+        "n": 12,
+        "mean_score": 0.099,
+        "pass_rate": 0.167
+      },
+      "impossible": {
+        "n": 7,
+        "mean_score": 0.857,
+        "pass_rate": 0.857
+      },
+      "dislike_trap": {
+        "n": 8,
+        "mean_score": 0.543,
+        "pass_rate": 0.75
+      },
+      "conflicting_mood": {
+        "n": 5,
+        "mean_score": 0.0,
+        "pass_rate": 0.0
+      },
+      "craving": {
+        "n": 8,
+        "mean_score": 0.768,
+        "pass_rate": 1.0
+      }
+    }
+  }
+]

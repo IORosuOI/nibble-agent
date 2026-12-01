@@ -1,5 +1,5 @@
 model:
-  name: qwen3.5-4b        # placeholder until the week 9 model comparison
+  name: qwen3.5:4b        # placeholder until the week 9 model comparison
   base_url: http://localhost:11434/v1   # OpenAI-compatible local server
 
 qdrant:

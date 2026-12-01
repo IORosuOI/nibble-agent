@@ -3,12 +3,13 @@
 Run from the project root (Qdrant must be running: docker compose up -d):
     python -m rag.build_index --source eval              # 1,200 golden recipes, to test the pipeline
     python -m rag.build_index --source pool --recreate   # the full 23,395-recipe pool
-    python -m rag.build_index --refresh                  # recompute allergens, tags and words in place (no embedding)
+    python -m rag.build_index --refresh                  # recompute allergens, status, tags and words (no embedding)
 Options: --limit N (first N recipes only), --batch-size N, --url URL (default from config.yaml).
 
 Re-running is safe: point IDs come from recipe_id, so existing recipes are overwritten, not duplicated.
 """
 import argparse
+import json
 import time
 from glob import glob
 
@@ -17,7 +18,10 @@ from qdrant_client import models
 from recipe_eval import allergens as A
 
 from .common import DENSE, EMBED_DIM, MODEL_CACHE, SPARSE, get_client, get_model, point_id, settings
-from .load import ALLERGEN_NAMES, chunk_text, load, recipe_tags, recipe_words
+from recipe_eval.normalize import ingredients_norm as norm_ingredients
+
+from .load import (ALLERGEN_NAMES, POOL_PATH, AllergenMismatch, allergen_status, chunk_text, load, read_allergen_file,
+                   recipe_tags, recipe_words)
 
 # Payload fields that filters use. Qdrant must index them BEFORE the bulk upload so filtered search stays fast.
 PAYLOAD_INDEXES = {
@@ -27,6 +31,8 @@ PAYLOAD_INDEXES = {
     "allergens": models.PayloadSchemaType.KEYWORD,         # hard filter: must_not contain the user's allergens
     "allergens_known": models.PayloadSchemaType.BOOL,      # only recipes whose allergens were checked pass an allergen filter
     "allergens_checked": models.PayloadSchemaType.KEYWORD, # which allergens each recipe was checked for
+    "allergen_status": models.PayloadSchemaType.KEYWORD,   # only "verified" recipes reach a user with allergies
+    "ingredients_norm": models.PayloadSchemaType.KEYWORD,  # plain singular ingredient names (recipe_eval/normalize.py)
     "eval_holdout": models.PayloadSchemaType.BOOL,         # test-set recipes, excluded during evaluation
     # Dislike filter (until ingredients_norm exists): exact lowercase words, the same in every Qdrant mode. A
     # full-text index would differ: in-memory Qdrant ignores its lowercasing and stemming settings.
@@ -36,7 +42,8 @@ MAX_TOKENS = 512   # bge-small truncates longer chunks
 PAYLOAD_FIELDS = (
     "recipe_id", "title", "ingredients", "steps", "ingredient_names", "source", "category",
     "nutrition_basis", "servings", "servings_estimated", "nutrition_per_serving", "nutrition_totals",
-    "single_step", "tags", "allergens", "allergens_steps_only", "allergens_known", "allergens_checked", "words", "eval_holdout")
+    "single_step", "tags", "allergens", "allergens_steps_only", "allergens_known", "allergens_checked",
+    "allergen_status", "ingredients_norm", "words", "url", "eval_holdout")
 
 
 def create_payload_indexes(client, name):
@@ -114,38 +121,70 @@ def index_recipes(client, name, recipes, batch_size=64, report=True):
         print(f"\nembedded and uploaded {len(recipes)} recipes in {secs:.0f}s ({len(recipes) / max(secs, 1e-9):.0f}/s)")
 
 
-def refresh_fields(client, name, batch=500):
-    """Recompute every recipe's allergens (with the current allergen_map.json), its tags (with the current
-    recipe_eval/labels.py rules) and its word list from its own stored text and nutrition, without re-embedding:
-    a few minutes for the full pool instead of a 40-minute rebuild. Run after allergen_map.json or the tag rules
-    change, then check with: python -m rag.search --check"""
+def _pool_rows(path=POOL_PATH):
+    """{recipe_id: (ingredient lines, url)} from the pool file, or {} if it isn't there."""
+    if not path.exists():
+        return {}
+    with open(path, encoding="utf8") as f:
+        rows = (json.loads(line) for line in f if line.strip())
+        return {r["recipe_id"]: (r["ingredients"], r.get("url") or None) for r in rows}
+
+
+def refresh_fields(client, name, batch=500, allergens_path=None, pool_path=POOL_PATH):
+    """Recompute every recipe's allergens (with the current allergen_map.json), allergen status (from
+    data/recipe_allergens.json), tags (with the current recipe_eval/labels.py rules), normalized ingredients and word
+    list from its own stored text and nutrition, and its link from the pool file, without re-embedding: minutes
+    instead of a 40-minute rebuild. Run after allergen_map.json, the allergen file or the tag rules change, then
+    check with: python -m rag.search --check
+
+    Stops before writing anything (AllergenMismatch) if the allergen file disagrees with the stored recipes' text, as
+    a rebuild would: its allergen_status would then belong to other recipes."""
     create_payload_indexes(client, name)
-    t0, done, changed, retagged, offset = time.perf_counter(), 0, 0, 0, None
-    while True:
-        points, offset = client.scroll(name, limit=batch, offset=offset, with_vectors=False,
-                                       with_payload=["ingredients", "steps", "allergens", "tags", "nutrition_basis",
-                                                     "nutrition_per_serving", "nutrition_totals"])
-        ops = []
-        for p in points:
+    known, pool = read_allergen_file(allergens_path), _pool_rows(pool_path)
+    points, mismatches, offset = [], [], None
+    while True:   # read and check everything first, so a mismatch leaves the index untouched
+        page, offset = client.scroll(name, limit=2000, offset=offset, with_vectors=False,
+                                     with_payload=["recipe_id", "ingredients", "steps", "allergens", "tags",
+                                                   "nutrition_basis", "nutrition_per_serving", "nutrition_totals"])
+        for p in page:
             q = p.payload
-            a = A.recipe_allergens(q["ingredients"], q["steps"])
-            new = {"allergens": a["allergens"], "allergens_steps_only": a["steps_only"],
-                   "allergens_known": True, "allergens_checked": list(ALLERGEN_NAMES),
-                   "tags": recipe_tags(q["ingredients"], q["steps"], q["nutrition_basis"],
-                                       q.get("nutrition_per_serving"), q.get("nutrition_totals")),
-                   "words": recipe_words(q["ingredients"], q["steps"])}
-            changed += q.get("allergens") != new["allergens"]
-            retagged += q.get("tags") != new["tags"]
-            ops.append(models.SetPayloadOperation(set_payload=models.SetPayload(payload=new, points=[p.id])))
-        if ops:
-            client.batch_update_points(name, update_operations=ops, wait=True)
-        done += len(points)
-        print(f"  {done} recipes refreshed", end="\r", flush=True)
+            q["_a"] = A.recipe_allergens(q["ingredients"], q["steps"])
+            k = known.get(q["recipe_id"])
+            if k and sorted(k["allergens"]) != sorted(q["_a"]["allergens"]):
+                mismatches.append(q["recipe_id"])
+        points += page
         if offset is None:
             break
-    print(f"\nrefreshed {done} recipes: allergens ({', '.join(ALLERGEN_NAMES)}), tags and words, "
-          f"in {time.perf_counter() - t0:.0f}s; {changed} got different allergens and {retagged} different tags "
-          f"than before")
+    if mismatches:
+        raise AllergenMismatch(
+            f"{len(mismatches)} recipes in the index have different allergens in the allergen file than their own "
+            f"text gives (first: {', '.join(mismatches[:5])}). Rerun scripts/add_pool_fields.py, then refresh again.")
+
+    t0, done, changed, retagged, verified = time.perf_counter(), 0, 0, 0, 0
+    for start in range(0, len(points), batch):
+        ops = []
+        for p in points[start: start + batch]:
+            q, a = p.payload, p.payload["_a"]
+            row = pool.get(q["recipe_id"])
+            new = {"allergens": a["allergens"], "allergens_steps_only": a["steps_only"],
+                   "allergens_known": True, "allergens_checked": list(ALLERGEN_NAMES),
+                   "allergen_status": allergen_status(q["recipe_id"], a, known),
+                   "ingredients_norm": norm_ingredients(q["ingredients"]),
+                   "tags": recipe_tags(q["ingredients"], q["steps"], q["nutrition_basis"],
+                                       q.get("nutrition_per_serving"), q.get("nutrition_totals")),
+                   "words": recipe_words(q["ingredients"], q["steps"]),
+                   # the pool's link, only if that pool row is the same recipe
+                   "url": row[1] if row and row[0] == q["ingredients"] else None}
+            changed += q.get("allergens") != new["allergens"]
+            retagged += q.get("tags") != new["tags"]
+            verified += new["allergen_status"] == "verified"
+            ops.append(models.SetPayloadOperation(set_payload=models.SetPayload(payload=new, points=[p.id])))
+        client.batch_update_points(name, update_operations=ops, wait=True)
+        done += len(ops)
+        print(f"  {done} recipes refreshed", end="\r", flush=True)
+    print(f"\nrefreshed {done} recipes: allergens ({', '.join(ALLERGEN_NAMES)}), allergen status, tags, normalized "
+          f"ingredients, words and links, in {time.perf_counter() - t0:.0f}s; {changed} got different allergens and "
+          f"{retagged} different tags than before; {verified} of {done} are verified")
 
 
 def main():
@@ -156,7 +195,8 @@ def main():
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--url", help="Qdrant URL (default from config.yaml); ':memory:' for a throwaway test")
     ap.add_argument("--refresh", action="store_true",
-                    help="recompute allergens, tags and words of the recipes already in the index (no embedding), then exit")
+                    help="recompute allergens, status, tags and words of the recipes already in the index "
+                         "(no embedding), then exit")
     args = ap.parse_args()
 
     name = settings()["collection"]

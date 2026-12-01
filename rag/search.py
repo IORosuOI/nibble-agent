@@ -13,6 +13,7 @@ import re
 import sys
 
 from qdrant_client import models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from .common import DENSE, get_client, get_model, point_id, settings
 from .load import ALLERGEN_NAMES
@@ -36,6 +37,33 @@ ALIASES = {
     "sulfite": "sulphites", "sulfites": "sulphites", "sulphur dioxide": "sulphites", "sulfur dioxide": "sulphites",
     "lupine": "lupin", "lupins": "lupin", "celeriac": "celery",
 }
+
+
+# Rule-based tags (recipe_eval/labels.py). Diet tags are what a recipe must be, so they filter; the others describe
+# what it is like, so they only lift matching recipes up the ranking.
+DIET_TAGS = ("vegetarian", "vegan", "dairy_free", "gluten_free")
+BOOST_TAGS = ("high_protein", "high_carb", "low_carb", "keto", "low_calorie", "spicy")
+TAG_BOOST = 0.05      # added to the cosine score per requested boost tag a recipe has (scores mostly lie in 0.6-0.9)
+BOOST_POOL = 50       # how many filtered candidates are rescored when boost tags are given
+
+
+class UnknownTag(ValueError):
+    """A tag that isn't one of DIET_TAGS or BOOST_TAGS."""
+
+
+def normalize_tags(tags):
+    """'Gluten free', 'high-protein' -> ('gluten_free',), ('high_protein',): (diet tags, boost tags). Unknown tags
+    raise UnknownTag rather than being ignored."""
+    diet, boost = [], []
+    for t in tags:
+        key = t.strip().lower().replace("-", " ").replace(" ", "_")
+        if key in DIET_TAGS:
+            diet.append(key)
+        elif key in BOOST_TAGS:
+            boost.append(key)
+        else:
+            raise UnknownTag(f"unknown tag {t!r}; known: {', '.join(DIET_TAGS + BOOST_TAGS)}")
+    return sorted(set(diet)), sorted(set(boost))
 
 
 class UnknownAllergen(ValueError):
@@ -122,9 +150,9 @@ def dislike_conditions(dislikes):
     return conds
 
 
-def build_filter(exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=False, dislikes=()):
+def build_filter(exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=False, dislikes=(), diet_tags=()):
     """Filters applied inside the vector search. Allergens, shown recipes and the test set are hard and never
-    relaxed; dislikes are relaxed by the caller when too few recipes are left (see rag.tool)."""
+    relaxed; dislikes and diet tags are relaxed by the caller when too few recipes are left (see rag.tool)."""
     must, must_not = [], []
     allergens = normalize_allergens(exclude_allergens)
     if allergens:
@@ -133,6 +161,10 @@ def build_filter(exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=F
         # Each recipe must have been checked for every excluded allergen, so a recipe tagged before an allergen was
         # added to allergen_map.json can't pass as safe.
         must += [models.FieldCondition(key="allergens_checked", match=models.MatchValue(value=a)) for a in allergens]
+        # A missing tag looks exactly like a safe recipe, so a user with allergies only sees recipes whose ingredient
+        # list could be vouched for (section 3.3).
+        must.append(models.FieldCondition(key="allergen_status", match=models.MatchValue(value="verified")))
+    must += [models.FieldCondition(key="tags", match=models.MatchValue(value=t)) for t in diet_tags]
     if exclude_recipe_ids:
         must_not.append(models.HasIdCondition(has_id=[point_id(i) for i in exclude_recipe_ids]))
     if exclude_eval_set:
@@ -144,14 +176,27 @@ def build_filter(exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=F
 
 
 def search(query, k=5, exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=False, dislikes=(),
-           client=None, collection=None):
-    """Top-k recipes for a free-text query. Returns dicts: score plus the stored recipe payload."""
+           tags=(), client=None, collection=None):
+    """Top-k recipes for a free-text query. Returns dicts: score plus the stored recipe payload.
+
+    Diet tags in `tags` are filters; boost tags rescore the best BOOST_POOL filtered recipes, adding TAG_BOOST per
+    matched tag to the cosine score (the score is then no longer a pure cosine similarity)."""
     client = client or get_client()
     collection = collection or settings()["collection"]
+    diet, boost = normalize_tags(tags)
     vector = next(iter(get_model().embed([QUERY_PREFIX + query]))).tolist()
-    res = client.query_points(
-        collection_name=collection, query=vector, using=DENSE, limit=k, with_payload=True,
-        query_filter=build_filter(exclude_allergens, exclude_recipe_ids, exclude_eval_set, dislikes))
+    flt = build_filter(exclude_allergens, exclude_recipe_ids, exclude_eval_set, dislikes, diet)
+    if not boost:
+        res = client.query_points(collection_name=collection, query=vector, using=DENSE, limit=k, with_payload=True,
+                                  query_filter=flt)
+    else:
+        bonus = [models.MultExpression(mult=[TAG_BOOST, models.FieldCondition(key="tags",
+                                                                              match=models.MatchValue(value=t))])
+                 for t in boost]
+        res = client.query_points(
+            collection_name=collection, limit=k, with_payload=True,
+            prefetch=models.Prefetch(query=vector, using=DENSE, filter=flt, limit=max(BOOST_POOL, k)),
+            query=models.FormulaQuery(formula=models.SumExpression(sum=["$score", *bonus])))
     return [{"score": p.score, **p.payload} for p in res.points]
 
 
@@ -162,6 +207,18 @@ def index_allergen_coverage(client=None, collection=None):
     total = client.count(collection, exact=True).count
     hits = client.facet(collection, key="allergens_checked", limit=100, exact=True).hits
     return {h.value: h.count for h in hits}, total
+
+
+def index_status_count(client=None, collection=None):
+    """How many recipes in the index have an allergen_status ("verified" or "unverified"); 0 for an index built
+    before the field existed (the Qdrant server can't facet a field without a payload index)."""
+    client = client or get_client()
+    collection = collection or settings()["collection"]
+    try:
+        hits = client.facet(collection, key="allergen_status", limit=10, exact=True).hits
+    except UnexpectedResponse:   # "No appropriate index for faceting"
+        return 0
+    return sum(h.count for h in hits)
 
 
 # Queries that naturally pull up recipes with each allergen, so the filter has something to remove.
@@ -219,26 +276,32 @@ def _scroll_ids(client, collection, flt=None):
 
 def check_allergen_filter_exhaustive(client=None, collection=None, combos=CHECK_COMBOS):
     """Proof over the whole index, not a sample of top-k results. Two checks:
-      1. Every point's stored allergens equal the allergens recomputed from its own stored ingredients and steps
-         (and its stored tags equal the tags the current rules give).
-      2. For each allergen (and each combo), the set of points that pass the filter is exactly the set of
+      1. Every point's stored allergens equal the allergens recomputed from its own stored ingredients and steps,
+         its allergen status matches the allergen file (and its stored tags equal the tags the current rules give).
+      2. For each allergen (and each combo), the set of points that pass the filter is exactly the set of verified
          recipes whose recomputed allergens do not include it: no leaks, and nothing safe wrongly removed.
     Returns True if both pass."""
     from recipe_eval import allergens as A
-    from .load import recipe_tags
+    from .load import allergen_status, read_allergen_file, recipe_tags
     client = client or get_client()
     collection = collection or settings()["collection"]
+    known = read_allergen_file()
 
     truth, rid, wrong, stale_tags, offset = {}, {}, [], [], None
     while True:
         points, offset = client.scroll(collection, limit=1000, offset=offset, with_vectors=False,
                                        with_payload=["recipe_id", "ingredients", "steps", "allergens", "allergens_known",
-                                                     "allergens_checked", "tags", "nutrition_basis",
-                                                     "nutrition_per_serving", "nutrition_totals"])
+                                                     "allergens_checked", "allergen_status", "tags",
+                                                     "nutrition_basis", "nutrition_per_serving", "nutrition_totals"])
         for p in points:
             pid, q = str(p.id), p.payload
-            computed = A.recipe_allergens(q["ingredients"], q["steps"])["allergens"]
-            truth[pid], rid[pid] = set(computed), q["recipe_id"]
+            a = A.recipe_allergens(q["ingredients"], q["steps"])
+            computed = a["allergens"]
+            rid[pid] = q["recipe_id"]
+            if q.get("allergen_status") != allergen_status(q["recipe_id"], a, known):
+                wrong.append(q["recipe_id"])
+            # what an allergen filter may let through: verified recipes, with these allergens
+            truth[pid] = set(computed) if q.get("allergen_status") == "verified" else None
             if (sorted(q["allergens"]) != computed or not q.get("allergens_known")
                     or sorted(q.get("allergens_checked") or []) != sorted(ALLERGENS)):
                 wrong.append(q["recipe_id"])
@@ -248,9 +311,11 @@ def check_allergen_filter_exhaustive(client=None, collection=None, combos=CHECK_
         if offset is None:
             break
     n = len(truth)
-    print(f"1. stored allergens vs recomputed from each recipe's own text, checked for all {len(ALLERGENS)}: "
-          f"{n - len(wrong)}/{n} agree"
+    verified = sum(al is not None for al in truth.values())
+    print(f"1. stored allergens vs recomputed from each recipe's own text, checked for all {len(ALLERGENS)}, and "
+          f"allergen status vs the allergen file: {n - len(wrong)}/{n} agree"
           + (f"  <-- WRONG: {', '.join(wrong[:5])}" if wrong else ""))
+    print(f"   verified recipes (the only ones an allergen filter lets through): {verified}/{n}")
     print(f"   stored tags vs the current tag rules: {n - len(stale_tags)}/{n} agree"
           + (f"  <-- STALE (run --refresh): {', '.join(stale_tags[:5])}" if stale_tags else ""))
 
@@ -258,7 +323,7 @@ def check_allergen_filter_exhaustive(client=None, collection=None, combos=CHECK_
     ok = not wrong and not stale_tags
     for group in [(a,) for a in ALLERGENS] + list(combos):
         got = _scroll_ids(client, collection, build_filter(exclude_allergens=group))
-        expected = {pid for pid, al in truth.items() if not al & set(group)}
+        expected = {pid for pid, al in truth.items() if al is not None and not al & set(group)}
         leaks, removed = got - expected, expected - got
         ok &= not leaks and not removed
         flag = "" if not (leaks or removed) else f"  <-- e.g. {', '.join(rid[p] for p in list(leaks or removed)[:3])}"
@@ -280,6 +345,8 @@ def main():
     ap.add_argument("-k", type=int, default=5)
     ap.add_argument("--no", nargs="+", default=[], metavar="ALLERGEN", help="allergens to exclude, e.g. --no milk peanut")
     ap.add_argument("--exclude-eval", action="store_true", help="leave out the 1,200 test-set recipes")
+    ap.add_argument("--tags", nargs="+", default=[], metavar="TAG",
+                    help=f"diet tags filter ({', '.join(DIET_TAGS)}); the others boost ({', '.join(BOOST_TAGS)})")
     ap.add_argument("--check", action="store_true", help="run the allergen filter tests (whole index, then sample queries)")
     args = ap.parse_args()
     if args.check:
@@ -289,7 +356,8 @@ def main():
         sys.exit(0 if exact and sample else 1)
     if not args.query:
         ap.error("give a query, or --check")
-    _print_hits(search(args.query, k=args.k, exclude_allergens=args.no, exclude_eval_set=args.exclude_eval))
+    _print_hits(search(args.query, k=args.k, exclude_allergens=args.no, exclude_eval_set=args.exclude_eval,
+                       tags=args.tags))
 
 
 if __name__ == "__main__":

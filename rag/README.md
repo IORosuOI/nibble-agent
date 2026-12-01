@@ -53,9 +53,11 @@ peanut, soy, milk, tree_nut, celery, mustard, sesame, sulphites, lupin, molluscs
 molluscs) and wheat. An EU allergen the map or the index doesn't cover raises `UnfilterableAllergen` instead of being
 ignored; any other unknown word raises `UnknownAllergen`.
 
-**After `data/allergen_map.json` or the tag rules in `recipe_eval/labels.py` change**, re-tag the index in place. It
-recomputes every recipe's allergens, tags and word list from its stored text and nutrition, without re-embedding
-(about 4 minutes):
+**After `data/allergen_map.json`, `data/recipe_allergens.json` or the tag rules in `recipe_eval/labels.py` change**,
+re-tag the index in place. It recomputes every recipe's allergens, tags, normalized ingredients and word list from its
+stored text and nutrition, reads its `allergen_status` from `data/recipe_allergens.json` and its link from the pool
+file, without re-embedding (about 15 minutes). It stops without writing anything if the allergen file disagrees with
+the recipes' text (rerun `scripts/add_pool_fields.py` first):
 
 ```
 python -m rag.build_index --refresh
@@ -69,8 +71,8 @@ Until then, search refuses the new allergen rather than return recipes that were
 python -m rag.search --check
 ```
 
-It checks every recipe in the index: stored allergens must match the recipe's own text, stored tags must match the
-current tag rules, and for each allergen (and
+It checks every recipe in the index: stored allergens must match the recipe's own text, `allergen_status` must match
+the allergen file, stored tags must match the current tag rules, and for each allergen (and
 some common combinations) the recipes that pass the filter must be exactly the safe ones. It exits with code 1 on any
 failure.
 
@@ -79,23 +81,32 @@ failure.
 ```python
 from rag.tool import search_recipes
 
-result = search_recipes("slow cooker spicy chicken", profile_id="demo", exclude=["olives"], shown_ids=[], k=5)
+result = search_recipes("slow cooker chicken", profile_id="demo", exclude=["olives"], shown_ids=[], k=5,
+                        tags=["gluten_free", "spicy"])
 for r in result.recipes:
-    print(r.title, r.score, r.allergens)
-print(result.relaxed)   # dislikes that had to be let back in because too few recipes were left
+    print(r.title, r.score, r.allergens, r.allergen_status, r.url)
+print(result.relaxed)   # dislikes and diet tags that had to be let go because too few recipes were left
 ```
 
 - The profile's allergens, and words in `exclude` that are tagged allergens ("dairy"), are hard filters, never relaxed.
+  When there are any, only recipes with `allergen_status` "verified" come back (section 3.3 of the plan): a recipe is
+  unverified when an allergen appears only in its steps or too few of its ingredient lines were recognised, so its
+  allergens can't be vouched for.
 - The profile's dislikes and the other `exclude` words remove recipes whose ingredient lines or steps contain them
-  (singular and plural; every word of a phrase like "green peppers"). If fewer than k recipes are left, the rest are
-  filled without them, and the dislikes those recipes contain are listed in `relaxed`.
+  (singular and plural; every word of a phrase like "green peppers"). Diet tags in `tags` (`vegetarian`, `vegan`,
+  `dairy_free`, `gluten_free`) keep only recipes that have them. If fewer than k recipes are left, the rest are filled
+  without both, and the dislikes those recipes contain and the diet tags they lack are listed in `relaxed`.
+- The other `tags` (`high_protein`, `high_carb`, `low_carb`, `keto`, `low_calorie`, `spicy`) remove nothing: the 50
+  best filtered recipes are re-ranked with +0.05 on the score per matching tag. An unknown tag raises `UnknownTag`.
 - `shown_ids` never come back. With the environment variable `NIBBLE_EVAL_MODE=1`, the 1,200 golden-set recipes never
   come back either (set it on the server for evaluation runs).
-- Errors: unknown profile (`KeyError`), empty query or `k` outside 1 to 10 (`ValueError`), a profile allergen that
-  can't be filtered (`UnfilterableAllergen`) or isn't an allergen at all (`UnknownAllergen`).
+- Errors: unknown profile (`KeyError`), empty query or `k` outside 1 to 10 (`ValueError`), unknown tag (`UnknownTag`),
+  a profile allergen that can't be filtered, also when the index hasn't been refreshed for it or has no
+  `allergen_status` yet (`UnfilterableAllergen`), or a word that isn't an allergen at all (`UnknownAllergen`).
 
 Lower level, without profiles: `rag.search.search(query, k, exclude_allergens, exclude_recipe_ids, exclude_eval_set,
-dislikes)` returns each hit as the full stored recipe plus its `score`.
+dislikes, tags)` returns each hit as the full stored recipe plus its `score`. From the command line:
+`python -m rag.search "chicken dinner" --no milk --tags vegan spicy`.
 
 **Tests** (no Docker needed: they build a throwaway in-memory index of 150 test recipes, about a minute):
 

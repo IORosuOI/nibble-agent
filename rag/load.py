@@ -7,10 +7,11 @@ Two sources:
 Every recipe comes out as a dict:
   recipe_id, title, ingredients (lines with amounts), steps, ingredient_names (staples removed),
   source, category, nutrition_basis, servings, servings_estimated, nutrition_per_serving, nutrition_totals,
-  single_step, tags, allergens, allergens_steps_only, allergens_known, allergens_checked, words, eval_holdout
+  single_step, tags, allergens, allergens_steps_only, allergens_known, allergens_checked, allergen_status,
+  ingredients_norm, words, url, eval_holdout
 
 Allergens are computed from each recipe's own text with recipe_eval.allergens; data/recipe_allergens.json is
-only used to cross-check them (see _finish).
+used to cross-check them and to read each recipe's allergen_status (see _finish).
 """
 import json
 import math
@@ -19,6 +20,7 @@ import re
 from recipe_eval import allergens as A
 from recipe_eval import labels as L
 from recipe_eval import scoring as S
+from recipe_eval.normalize import ingredients_norm as norm_ingredients
 
 from .common import ROOT
 
@@ -80,21 +82,35 @@ def _same(a, b):
     return sorted(a["allergens"]) == sorted(b["allergens"]) and sorted(a["steps_only"]) == sorted(b["steps_only"])
 
 
+def read_allergen_file(path=None):
+    """data/recipe_allergens.json: {recipe_id: {allergens, steps_only, allergen_status}}, or {} if missing."""
+    try:
+        return json.loads((path or ALLERGENS_PATH).read_text(encoding="utf8"))
+    except OSError:
+        return {}
+
+
+def allergen_status(recipe_id, computed, known):
+    """'verified' or 'unverified', read from the allergen file (it needs the pool's ingredient coverage, which only
+    scripts/add_pool_fields.py has). A recipe the file doesn't list is 'unverified': the safe direction, since only
+    verified recipes reach a user with allergies. An allergen found only in the steps always means 'unverified'."""
+    status = known.get(recipe_id, {}).get("allergen_status", "unverified")
+    return "unverified" if computed["steps_only"] else status
+
+
 def _finish(recipes, holdout, allergens_path=None):
-    """Add tags, allergens and the eval-holdout flag to every recipe.
+    """Add tags, allergens, allergen status, normalized ingredients and the eval-holdout flag to every recipe.
 
     Allergens are always computed from the recipe's own ingredient lines and steps, never looked up by recipe_id
     alone: recipe_ids are assigned by row order, so a regenerated pool paired with an old data/recipe_allergens.json
-    would silently give recipes another recipe's allergens. The file is only a cross-check, and any disagreement
-    stops the build (AllergenMismatch)."""
+    would silently give recipes another recipe's allergens. The file is a cross-check (any disagreement stops the
+    build: AllergenMismatch) and the source of allergen_status, which is only trusted once the allergens agree."""
     path = allergens_path or ALLERGENS_PATH
-    try:
-        known = json.loads(path.read_text(encoding="utf8"))
-    except OSError:
-        known = {}
+    known = read_allergen_file(path)
     checked, mismatches = 0, []
     for r in recipes:
         r["ingredient_names"] = ingredient_names(r["ingredients"])
+        r["ingredients_norm"] = norm_ingredients(r["ingredients"])
         r["tags"] = recipe_tags(r["ingredients"], r["steps"], r["nutrition_basis"], r["nutrition_per_serving"],
                                 r["nutrition_totals"])
         a = A.recipe_allergens(r["ingredients"], r["steps"])
@@ -106,6 +122,7 @@ def _finish(recipes, holdout, allergens_path=None):
         r["allergens_steps_only"] = a["steps_only"]
         r["allergens_known"] = True
         r["allergens_checked"] = list(ALLERGEN_NAMES)   # which allergens this recipe was checked for
+        r["allergen_status"] = allergen_status(r["recipe_id"], a, known)
         r["words"] = recipe_words(r["ingredients"], r["steps"])
         r["eval_holdout"] = r["recipe_id"] in holdout
     if mismatches:
@@ -139,6 +156,7 @@ def load_eval(path=EVAL_PATH):
             "nutrition_per_serving": {k: _num(per[k]) for k in NUTRIENTS} if per else None,
             "nutrition_totals": {k: _num(tot[k]) for k in NUTRIENTS} if tot else None,
             "single_step": len(g["steps"]) < 2,
+            "url": None,        # not stored in the test set; the pool index has it
         })
     return _finish(out, {r["recipe_id"] for r in out})
 
@@ -170,6 +188,7 @@ def load_pool(path=POOL_PATH):
             "nutrition_per_serving": per,
             "nutrition_totals": tot,
             "single_step": bool(r.get("single_step", len(r["directions"]) < 2)),
+            "url": r.get("url") or None,   # allrecipes.com link for xiaoxl recipes; Kaggle recipes have none
         })
     holdout = eval_ids() if EVAL_PATH.exists() else set()
     return _finish(out, holdout)

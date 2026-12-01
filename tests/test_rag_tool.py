@@ -17,7 +17,7 @@ from qdrant_client import models
 from rag.build_index import create_collection, index_recipes, refresh_fields
 from rag.common import get_client, point_id
 from rag.load import ALLERGEN_NAMES, load_eval
-from rag.search import UnfilterableAllergen, UnknownAllergen, allergen_key, mentions, word_forms
+from rag.search import UnfilterableAllergen, UnknownAllergen, UnknownTag, allergen_key, mentions, word_forms
 from rag.load import recipe_words
 from rag.tool import search_recipes
 
@@ -152,13 +152,60 @@ class SearchRecipesTest(unittest.TestCase):
                                 points=[pid], wait=True)
         with self.assertRaises(UnfilterableAllergen):
             self.run_tool("cake", exclude=["milk"])
+        self.client.set_payload(COLLECTION, {"allergens_checked": list(ALLERGEN_NAMES)}, points=[pid], wait=True)
+        self.client.delete_payload(COLLECTION, keys=["allergen_status"], points=[pid], wait=True)
+        with self.assertRaises(UnfilterableAllergen):   # an index from before allergen_status existed
+            self.run_tool("cake", exclude=["milk"])
         with contextlib.redirect_stdout(io.StringIO()):
             refresh_fields(self.client, COLLECTION)
         p = self.client.retrieve(COLLECTION, [pid], with_payload=True)[0].payload
         self.assertEqual(sorted(p["allergens_checked"]), sorted(ALLERGEN_NAMES))
         self.assertEqual(p["allergens"], self.recipes[0]["allergens"])
         self.assertEqual(p["tags"], self.recipes[0]["tags"])
+        self.assertEqual(p["allergen_status"], self.recipes[0]["allergen_status"])
         self.run_tool("cake", exclude=["milk"])   # no longer refuses
+
+    def test_allergens_only_return_verified_recipes(self):
+        res = self.run_tool("chicken dinner", profile_id="demo", k=10)
+        self.assertEqual(len(res.recipes), 10)
+        self.assertTrue(all(r.allergen_status == "verified" for r in res.recipes))
+        # an unverified recipe comes back by its own title, but not once any allergen is excluded, even one it lacks
+        r = next(r for r in self.recipes if r["allergen_status"] == "unverified")
+        other = next(a for a in ALLERGEN_NAMES if a not in r["allergens"])
+        self.assertIn(r["recipe_id"], [x.recipe_id for x in self.run_tool(r["title"], k=3).recipes])
+        self.assertNotIn(r["recipe_id"], [x.recipe_id for x in self.run_tool(r["title"], exclude=[other], k=3).recipes])
+
+    def test_verified_filter_is_exact(self):
+        unverified = {r["recipe_id"] for r in self.recipes if r["allergen_status"] != "verified"}
+        self.assertTrue(unverified)
+        res = self.run_tool("dinner", exclude=["sesame"], k=10)
+        self.assertFalse(unverified & {r.recipe_id for r in res.recipes})
+
+    def test_diet_tags_filter(self):
+        for tag in ("vegan", "Gluten free", "dairy-free", "vegetarian"):
+            res = self.run_tool("dinner", tags=[tag], k=5)
+            self.assertEqual(len(res.recipes), 5, tag)
+            self.assertEqual(res.relaxed, [])
+            key = tag.lower().replace("-", " ").replace(" ", "_")
+            self.assertTrue(all(key in r.tags for r in res.recipes), tag)
+
+    def test_diet_tag_relaxed_when_too_few_left(self):
+        # with "and" excluded, at most one recipe is left, so the rest must be filled without the dislike and the tag
+        res = self.run_tool("dinner", tags=["vegan"], exclude=["and"], k=10)
+        self.assertEqual(len(res.recipes), 10)
+        self.assertIn("vegan", res.relaxed)
+
+    def test_boost_tags_rank_matching_recipes_higher(self):
+        plain = self.run_tool("chicken", k=10)
+        boosted = self.run_tool("chicken", tags=["spicy"], k=10)
+        n = lambda res: sum("spicy" in r.tags for r in res.recipes)
+        self.assertGreater(n(boosted), n(plain))
+        self.assertEqual(boosted.relaxed, [])
+        self.assertEqual([r.score for r in boosted.recipes], sorted((r.score for r in boosted.recipes), reverse=True))
+
+    def test_unknown_tag_raises(self):
+        with self.assertRaises(UnknownTag):
+            self.run_tool("soup", tags=["crunchy"])
 
     def test_word_forms(self):
         self.assertTrue(word_forms("Mushrooms") >= {"mushrooms", "mushroom"})
@@ -172,7 +219,7 @@ class McpServerTest(unittest.TestCase):
         tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
         self.assertIn("search_recipes", tools)
         params = set(tools["search_recipes"].input_schema["properties"])
-        self.assertEqual(params, {"query", "profile_id", "exclude", "shown_ids", "k"})
+        self.assertEqual(params, {"query", "profile_id", "exclude", "shown_ids", "k", "tags"})
 
     def test_errors_reach_the_caller_with_their_reason(self):
         from mcp.server.mcpserver.exceptions import ToolError

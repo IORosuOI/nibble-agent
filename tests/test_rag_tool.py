@@ -7,6 +7,7 @@ The first run downloads the embedding model (about 70 MB) if it isn't cached yet
 import asyncio
 import contextlib
 import io
+import tempfile
 import unittest
 import warnings
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from rag.build_index import add_bm25, create_collection, index_recipes, refresh_
 from rag.chunking import (CHUNKINGS, WINDOW, _tokenizer, build_chunks, check_chunks, collection_name, fixed_chunks,
                           section_chunks, sync_chunk_payloads)
 from rag.common import SPARSE, get_client, point_id
+from rag.experiments import SETUPS, build_pool, load_cases, percentile, raw_query, run_all, run_case, summarize
 from rag.load import ALLERGEN_NAMES, chunk_text, load_eval
 from rag.search import (MODES, UnfilterableAllergen, UnknownAllergen, UnknownTag, allergen_key, index_bm25_count,
                         mentions, search, word_forms)
@@ -327,6 +329,80 @@ class SearchRecipesTest(unittest.TestCase):
             self.search("soup", chunking="paragraphs")
         with self.assertRaises(ValueError):
             self.search("soup", chunking="sections", mode="hybrid")
+
+    def test_experiment_raw_query(self):
+        self.assertEqual(raw_query({"craving": "Keto dinner, please.", "tags": ["keto", "low_carb"],
+                                    "ingredients": ["butter", "savoy cabbage"]}),
+                         "Keto dinner, please. keto, low carb recipe with butter, savoy cabbage")
+        self.assertEqual(raw_query({"craving": None, "tags": [], "ingredients": ["eggs"]}), "recipe with eggs")
+
+    def test_experiment_loads_every_case(self):
+        cases = load_cases()
+        self.assertEqual(sum(c["set"] == "golden_v2" for c in cases), 560)
+        self.assertEqual(sum(c["set"] == "first_set" for c in cases), 1200)
+        self.assertEqual(len({c["case_id"] for c in cases}), len(cases))
+        self.assertTrue(any(c["profile"]["allergens"] for c in cases))
+
+    def test_experiment_runs_every_setup_without_leaks(self):
+        cases = load_cases()
+        picked = ([c for c in cases if c["profile"]["allergens"]][:6] + [c for c in cases if c["profile"]["dislikes"]][:3]
+                  + [c for c in cases if c["set"] == "first_set"][:3])
+        with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
+            runs = run_all(picked, client=self.client, collection=COLLECTION, exclude_eval_set=False, out=out)
+            for s in SETUPS:
+                with open(f"{out}/runs/{s}.jsonl", encoding="utf-8") as f:
+                    self.assertEqual(sum(1 for _ in f), len(picked))
+        for s, records in runs.items():   # records in case order; every setup takes every position in turn
+            self.assertEqual([r["case_id"] for r in records], [c["case_id"] for c in picked])
+            self.assertEqual({r["position"] for r in records}, set(range(len(SETUPS))))
+        for i in range(len(picked)):      # each request: every setup once, at a different position
+            self.assertEqual(sorted(runs[s][i]["position"] for s in SETUPS), list(range(len(SETUPS))))
+        summary = summarize(runs)
+        for s, records in runs.items():
+            self.assertEqual(summary[s]["all"]["errors"], 0, [r.get("error") for r in records])
+            self.assertEqual(summary[s]["all"]["leaked_recipes"], 0)
+            self.assertEqual(summary[s]["all"]["unverified_returned"], 0)
+            self.assertGreater(summary[s]["all"]["mean_returned"], 0)
+            for r in records:
+                self.assertLessEqual(len(r["hits"]), 10)
+                self.assertGreaterEqual(r["ms"], 0)
+        self.assertIsNone(summary["baseline"]["all"]["overlap_with_baseline"])
+        pool = build_pool(runs)
+        self.assertEqual(len(pool), len(picked))
+        for p in pool:   # every setup's hits are in the pool, once each
+            ids = [c["recipe_id"] for c in p["candidates"]]
+            self.assertEqual(len(ids), len(set(ids)))
+            for s, records in runs.items():
+                hits = next(r["hits"] for r in records if r["case_id"] == p["case_id"])
+                self.assertTrue({h["recipe_id"] for h in hits} <= set(ids))
+
+    def test_experiment_retries_a_dropped_connection_once(self):
+        from qdrant_client.http.exceptions import ResponseHandlingException
+        import rag.experiments as E
+        case = load_cases(["first_set"])[0]
+        real, calls = E.search_recipes, []
+
+        def flaky(*a, fail=1, **kw):
+            calls.append(1)
+            if len(calls) <= fail:
+                raise ResponseHandlingException(ConnectionResetError("forcibly closed"))
+            return real(*a, **kw)
+
+        with mock.patch("time.sleep"):
+            with mock.patch.object(E, "search_recipes", flaky):
+                rec = run_case(case, "baseline", client=self.client, collection=COLLECTION, exclude_eval_set=False)
+            self.assertNotIn("error", rec)
+            self.assertEqual(rec["attempts"], 2)
+            calls.clear()
+            with mock.patch.object(E, "search_recipes", lambda *a, **kw: flaky(*a, fail=5, **kw)):
+                rec = run_case(case, "baseline", client=self.client, collection=COLLECTION, exclude_eval_set=False)
+            self.assertIn("ResponseHandlingException", rec["error"])
+            self.assertEqual(rec["attempts"], 2)
+
+    def test_experiment_percentile(self):
+        self.assertEqual(percentile(list(range(1, 101)), 95), 95)
+        self.assertEqual(percentile([5], 95), 5)
+        self.assertIsNone(percentile([], 95))
 
     def test_word_forms(self):
         self.assertTrue(word_forms("Mushrooms") >= {"mushrooms", "mushroom"})

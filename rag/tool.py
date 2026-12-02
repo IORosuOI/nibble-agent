@@ -71,8 +71,12 @@ def _dedupe(words):
 
 
 def search_recipes(query, profile_id=None, exclude=(), shown_ids=(), k=5, tags=(), *,
-                   client=None, collection=None, get_profile=None, exclude_eval_set=None):
+                   client=None, collection=None, get_profile=None, exclude_eval_set=None, mode="dense",
+                   chunking="recipe"):
     """Top-k recipes for `query`, filtered by the profile, `exclude` and `tags`. See the module docstring for the rules.
+
+    `mode` and `chunking` pick the retriever and chunk collection (experiments R1 and R3, rag/experiments.py); the MCP
+    server always uses the defaults. Boost tags need the defaults (see rag.search.search).
 
     Raises KeyError for an unknown profile_id, ValueError for an empty query or k outside 1..10, UnknownTag for an
     unknown tag, UnknownAllergen for a profile allergen that isn't an allergen at all, and UnfilterableAllergen for one
@@ -111,7 +115,7 @@ def search_recipes(query, profile_id=None, exclude=(), shown_ids=(), k=5, tags=(
             raise UnfilterableAllergen(
                 "the index has no allergen_status for some recipes yet; run: python -m rag.build_index --refresh")
 
-    hard = dict(exclude_allergens=allergens, client=client, collection=collection,
+    hard = dict(exclude_allergens=allergens, client=client, collection=collection, mode=mode, chunking=chunking,
                 exclude_eval_set=eval_mode() if exclude_eval_set is None else exclude_eval_set)
     hits = search(query, k, exclude_recipe_ids=list(shown_ids), dislikes=dislikes, tags=diet + boost, **hard)
     relaxed = []

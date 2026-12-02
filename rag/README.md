@@ -103,6 +103,29 @@ the sample queries run in every available mode, and for each allergen (and
 some common combinations) the recipes that pass the filter must be exactly the safe ones. It exits with code 1 on any
 failure.
 
+**7. Run experiments R1 and R3** (needs the BM25 vectors and both chunk collections; about 20 minutes, plugged in
+with other apps closed, since every query is timed):
+
+```
+python -m rag.experiments                                   # 5 setups x 1,760 requests
+python -m rag.experiments --setups baseline bm25 --limit 50 # a quick try
+```
+
+Every request in `data/golden_v2.jsonl` (560 cases with profiles) and `data/eval_examples.jsonl` (1,200 first-set
+requests) goes through `search_recipes` in five setups: `baseline` (one chunk per recipe, dense), `sections` and
+`fixed256` (R1), `bm25` and `hybrid` (R3). The query is the raw request (craving, mood tags as words, ingredients);
+profile allergens and dislikes, and diet tags, are filters exactly as in the tool; tag boosts are off; the 1,200 golden
+recipes are excluded. The setups run interleaved: all five on one request, in an order that rotates from request to
+request, before the next request. A slow patch of the laptop then slows every setup alike instead of one, so their
+latencies stay comparable. A dropped connection to Qdrant is retried once. It writes into `results/rag/`:
+
+- `runs/<setup>.jsonl`: per request, the query, filters, time in ms, top 10 (`recipe_id`, score, title), what was
+  relaxed, and any leaked or unverified recipe (checked again against what came back).
+- `pool.jsonl`: per request, the union of every setup's top 10 with each setup's rank: the recipes to label for
+  nDCG@5 and Precision@5 in week 10.
+- `summary.json`: per setup and set, the leak rate, recipes returned, requests short of k or relaxed, p50 and p95
+  latency, and the top-10 overlap with the baseline. It exits with code 1 if any setup leaked.
+
 **The `search_recipes` tool** (what the MCP server exposes; the logic is in `tool.py`):
 
 ```python
@@ -132,7 +155,8 @@ print(result.relaxed)   # dislikes and diet tags that had to be let go because t
   `allergen_status` yet (`UnfilterableAllergen`), or a word that isn't an allergen at all (`UnknownAllergen`).
 
 Lower level, without profiles: `rag.search.search(query, k, exclude_allergens, exclude_recipe_ids, exclude_eval_set,
-dislikes, tags)` returns each hit as the full stored recipe plus its `score`. From the command line:
+dislikes, tags, mode, chunking)` returns each hit as the full stored recipe plus its `score`. `search_recipes` also
+takes `mode` and `chunking` (keyword only, for the experiments; the MCP server leaves them at dense and recipe). From the command line:
 `python -m rag.search "chicken dinner" --no milk --tags vegan spicy`.
 
 **Tests** (no Docker needed: they build a throwaway in-memory index of 150 test recipes, about a minute):
@@ -151,6 +175,7 @@ python -m unittest discover -s tests -t . -v
 | `search.py` | Search with filters (allergens, dislikes, diet tags, recipes already shown, test set) in dense, BM25 or hybrid mode, and the allergen filter checks |
 | `chunking.py` | The R1 chunk collections (`sections`, `fixed256`): build, grouped search, payload sync and check |
 | `tool.py` | `search_recipes`: profile in, top k safe recipes out (wrapped by `mcp_server/server.py`) |
+| `experiments.py` | Experiments R1 and R3: every test request through each setup, top 10 and time saved, labelling pool, summary |
 | `../tests/test_rag_tool.py` | Tests for the tool, on an in-memory index |
 
 ## Reports

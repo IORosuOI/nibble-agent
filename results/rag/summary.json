@@ -1,0 +1,331 @@
+{
+  "meta": {
+    "date": "2026-12-02T13:41:16+00:00",
+    "k": 10,
+    "sets": [
+      "golden_v2",
+      "first_set"
+    ],
+    "limit": null,
+    "interleaved": true,
+    "setups": {
+      "baseline": {
+        "mode": "dense",
+        "chunking": "recipe"
+      },
+      "sections": {
+        "mode": "dense",
+        "chunking": "sections"
+      },
+      "fixed256": {
+        "mode": "dense",
+        "chunking": "fixed256"
+      },
+      "bm25": {
+        "mode": "bm25",
+        "chunking": "recipe"
+      },
+      "hybrid": {
+        "mode": "hybrid",
+        "chunking": "recipe"
+      }
+    },
+    "experiments": {
+      "R1": [
+        "baseline",
+        "sections",
+        "fixed256"
+      ],
+      "R3": [
+        "baseline",
+        "bm25",
+        "hybrid"
+      ]
+    },
+    "collection": "recipes",
+    "pool_requests": 1760,
+    "pool_candidates": 42334
+  },
+  "summary": {
+    "baseline": {
+      "all": {
+        "requests": 1760,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 56,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 41.65,
+        "ms_p95": 186.56,
+        "ms_max": 488.86,
+        "within_latency_target": true,
+        "overlap_with_baseline": null
+      },
+      "golden_v2": {
+        "requests": 560,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 7,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 54.36,
+        "ms_p95": 206.7,
+        "ms_max": 339.38,
+        "within_latency_target": true,
+        "overlap_with_baseline": null
+      },
+      "first_set": {
+        "requests": 1200,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 49,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 39.74,
+        "ms_p95": 181.03,
+        "ms_max": 488.86,
+        "within_latency_target": true,
+        "overlap_with_baseline": null
+      }
+    },
+    "sections": {
+      "all": {
+        "requests": 1760,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 48,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 59.93,
+        "ms_p95": 217.56,
+        "ms_max": 768.35,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.31682042104352476
+      },
+      "golden_v2": {
+        "requests": 560,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 5,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 69.89,
+        "ms_p95": 243.09,
+        "ms_max": 768.35,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.3127746853863616
+      },
+      "first_set": {
+        "requests": 1200,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 43,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 58.11,
+        "ms_p95": 205.5,
+        "ms_max": 479.44,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.3187084310168675
+      }
+    },
+    "fixed256": {
+      "all": {
+        "requests": 1760,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 55,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 59.06,
+        "ms_p95": 213.1,
+        "ms_max": 419.83,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.8527141419186874
+      },
+      "golden_v2": {
+        "requests": 560,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 7,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 72.5,
+        "ms_p95": 235.17,
+        "ms_max": 343.43,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.849515960230246
+      },
+      "first_set": {
+        "requests": 1200,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 48,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 57.01,
+        "ms_p95": 200.51,
+        "ms_max": 419.83,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.8542066267066267
+      }
+    },
+    "bm25": {
+      "all": {
+        "requests": 1760,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 67,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 21.84,
+        "ms_p95": 80.39,
+        "ms_max": 144.16,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.08801231663073768
+      },
+      "golden_v2": {
+        "requests": 560,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 10,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 45.63,
+        "ms_p95": 96.59,
+        "ms_max": 128.17,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.07646928541997096
+      },
+      "first_set": {
+        "requests": 1200,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 57,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 20.37,
+        "ms_p95": 37.67,
+        "ms_max": 144.16,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.0933990645290955
+      }
+    },
+    "hybrid": {
+      "all": {
+        "requests": 1760,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 67,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 53.82,
+        "ms_p95": 192.77,
+        "ms_max": 920.29,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.4111030068416432
+      },
+      "golden_v2": {
+        "requests": 560,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 10,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 66.11,
+        "ms_p95": 236.91,
+        "ms_max": 582.62,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.4014225357975358
+      },
+      "first_set": {
+        "requests": 1200,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 57,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 51.56,
+        "ms_p95": 180.78,
+        "ms_max": 920.29,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.41562055999555997
+      }
+    }
+  }
+}

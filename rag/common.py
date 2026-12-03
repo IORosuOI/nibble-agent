@@ -9,7 +9,8 @@ CONFIG_PATH = ROOT / "config.yaml"
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"   # 384 dims, 512-token limit, MIT
 EMBED_DIM = 384
 DENSE = "dense"    # name of the dense vector in the collection
-SPARSE = "bm25"    # name of the sparse vector (declared now, filled in when BM25 is added)
+SPARSE = "bm25"    # name of the sparse vector: BM25 over the title and ingredient names
+SPARSE_MODEL = "Qdrant/bm25"
 MODEL_CACHE = ROOT / ".cache" / "fastembed"   # keeps the model download out of the temp folder
 
 # Fixed namespace so the same recipe_id always maps to the same Qdrant point ID (re-indexing overwrites, never duplicates).
@@ -34,10 +35,19 @@ def settings():
 
 
 def get_client(url=None):
-    """Qdrant client. Pass ':memory:' for a throwaway in-process database (tests, no Docker needed)."""
-    from qdrant_client import QdrantClient
+    """Qdrant client. Pass ':memory:' for a throwaway in-process database (tests, no Docker needed; a new empty one
+    each call). Server clients are reused per URL: opening one costs about 0.4 s, which every search would pay."""
     url = url or settings()["url"]
-    return QdrantClient(location=":memory:") if url == ":memory:" else QdrantClient(url=url, timeout=60)
+    if url == ":memory:":
+        from qdrant_client import QdrantClient
+        return QdrantClient(location=":memory:")
+    return _server_client(url)
+
+
+@lru_cache(maxsize=8)
+def _server_client(url):
+    from qdrant_client import QdrantClient
+    return QdrantClient(url=url, timeout=60)
 
 
 @lru_cache(maxsize=1)
@@ -45,3 +55,12 @@ def get_model():
     """The embedding model, loaded once per process (downloads about 70 MB on first use)."""
     from fastembed import TextEmbedding
     return TextEmbedding(EMBED_MODEL, cache_dir=str(MODEL_CACHE))
+
+
+@lru_cache(maxsize=1)
+def get_sparse_model():
+    """The BM25 model, loaded once per process (downloads about 10 MB on first use: stopword lists and stemmer
+    settings, no neural weights). It gives term frequencies; Qdrant adds the IDF part (the collection's SPARSE
+    vector has the IDF modifier)."""
+    from fastembed import SparseTextEmbedding
+    return SparseTextEmbedding(SPARSE_MODEL, cache_dir=str(MODEL_CACHE))

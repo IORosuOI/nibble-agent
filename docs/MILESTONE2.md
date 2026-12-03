@@ -228,7 +228,7 @@ Directions: {directions}
 
 - **Dense vector:** embeds the full template. It uses ingredient names without quantities, because "200 g" adds noise to a similarity search. Text past the model's 512-token limit is cut from the end of the directions, keeping the title and ingredients, which we expect to carry the most signal. We will measure how many recipes this affects before freezing the choice.
 - **BM25 vector:** indexes only the title and ingredient names, so a pantry search for "chicken" matches recipes built on chicken, not ones that mention it in passing.
-- **Payload:** stores the full ingredient lines and directions (for the model), plus `ingredients_norm[]`, `allergens[]`, `allergen_status`, `source` and `link` (for filters and citations).
+- **Payload:** stores the full ingredient lines and directions (for the model), plus `ingredients_norm[]`, `allergens[]`, `allergen_status`, `tags[]`, `words[]`, `source` and `url` (for filters and citations).
 - **New data:** web recipes go through the same schema, which removes page text such as blog stories before chunking. Point IDs are content hashes, so ingesting a new dataset is an idempotent upsert with no full reindex.
 
 ### 3.2 Embedding model: `BAAI/bge-small-en-v1.5`
@@ -243,7 +243,7 @@ Directions: {directions}
 
 - **Fits one recipe:** the 512-token limit suits our recipe-sized chunks better than MiniLM's 256.
 - **Runs locally:** queries are embedded on CPU next to the SLM, with no API cost and no profile data leaving the machine.
-- **Small vectors:** the full RecipeNLG corpus (2,231,142 recipes) at 384 dimensions is about 3.4 GB of raw vectors, against about 6.9 GB at 768, before index overhead. A 100,000-recipe development sample needs about 150 MB.
+- **Small and fast:** the 23,395-recipe pool (section 1) at 384 dimensions is about 36 MB of raw vectors, against about 72 MB at 768, before index overhead; the two R1 chunk collections (3.4) add about 116 MB. A query embeds in about 10 ms on a laptop CPU, so the whole index and the embedding model fit next to the SLM.
 - **Contextual:** a craving like "something comforting" is a phrase, not a word. food2vec gives static word-level vectors, so we keep it for the pairing score from the RFC and don't use it for retrieval.
 
 The corpus and the first version of Nibble are English only.
@@ -261,17 +261,21 @@ If a database finds the top K first and filters afterwards, a dairy-free search 
 | pgvector | Filters after the index scan by default; iterative scans can still return fewer rows than requested | Needs tuning to get the behaviour we need by default |
 | Chroma | Array filters such as `$not_contains` | Viable fallback, but it has no equivalent we could confirm for filter-aware HNSW and one-query hybrid search |
 
-Payload indexes on `allergens` and `ingredients_norm` must be created **before** the bulk upload, because Qdrant only builds the filter-aware links for fields already indexed when the graph is built.
+Payload indexes on the filtered fields (`allergens`, `allergen_status`, `tags`, `words`, `ingredients_norm`) must be created **before** the bulk upload, because Qdrant only builds the filter-aware links for fields already indexed when the graph is built.
+
+At today's size Qdrant doesn't build the graph yet: it builds HNSW only for index segments above 10,000 KB of vectors, and every segment of the 23,395-recipe pool and of the R1 chunk collections is smaller. Qdrant then compares the query with every vector that passes the filter, so search is exact and the filter can't lose results. The payload indexes are already in place, so HNSW and its filter-aware links take over without changes once the pool grows, for example with scraped recipes (week 11). `python -m rag.search --check` proves the filter exact on every recipe either way.
 
 **How each constraint is applied:**
 
 | Input | Rule | Type | Reason |
 | --- | --- | --- | --- |
 | Allergens | `must_not` on `allergens`, and `allergen_status` must be `verified` | Hard, never relaxed | Mapped to the 14 EU families, so "lactose" becomes `milk` |
-| Dislikes and "no X" in a craving | `must_not` on `ingredients_norm` | Hard, relaxed only if too few results remain | A preference, not a safety risk; a relaxed result must have the ingredient swapped |
+| Dislikes and "no X" in a craving | `must_not` on `words` (every word of the ingredient lines and steps, singular and plural) | Hard, relaxed only if too few results remain | A preference, not a safety risk; a relaxed result must have the ingredient swapped. Steps are included because some ingredient lists are cut short |
 | Recipes already shown | `must_not` on ID | Hard | Reroll must return a different recipe |
 | Available ingredients, likes | Added to the query text | Soft | Requiring every ingredient would empty the results, and users may want to use only some of them |
-| Meal type, mood | Added to the query text | Soft | RecipeNLG has no reliable labels for these |
+| Diet tags: `vegetarian`, `vegan`, `dairy_free`, `gluten_free` | `must` on `tags` | Hard, relaxed only if too few results remain | Rule-based labels (section 2) that the user expects to hold; a relaxed one is reported in `relaxed` |
+| Mood tags: `high_protein`, `high_carb`, `low_carb`, `keto`, `low_calorie`, `spicy` | Boost: the best 50 filtered recipes are re-ranked with +0.05 per matching tag | Soft | Rule-based labels too, but macro tags rest on nutrition estimates about 15% off, so they reorder results instead of removing them |
+| Meal type | Added to the query text | Soft | The pool has no reliable meal-type labels |
 
 **A missing tag looks exactly like a safe recipe.** That is why `allergen_status` exists: a recipe is `verified` only if every normalized ingredient mapped to the allergen taxonomy, using the longest match so "peanut butter" and "coconut milk" don't resolve to plain "butter" and "milk". When a profile has allergens, unverified recipes are excluded. This costs some recall, which we accept and measure. Retrieval only lowers the risk: the final recipe still has to pass the safety checks in section 6, since the model can add an allergen by itself.
 
@@ -279,24 +283,24 @@ Payload indexes on `allergens` and `ingredients_norm` must be created **before**
 
 **Baseline:** one chunk per recipe, `bge-small-en-v1.5`, dense search with the hard filters, raw request as the query, top 5.
 
-We change one factor at a time and keep each winner, which avoids testing every combination. Index-changing experiments run first because they are the most expensive to redo.
+We change one factor at a time and keep each winner, which avoids testing every combination. Index-changing experiments run first because they are the most expensive to redo. R1, R3 and R4 are required; R2, R5 and R6 are optional and run only if time allows (section 7).
 
 | ID | Compare | Why it might matter for Nibble |
 | --- | --- | --- |
 | **R1** Chunking | One per recipe vs ingredient and step sections returning the parent recipe vs fixed 256 tokens with overlap (control) | Tests the choice in 3.1 instead of assuming it |
-| **R2** Embedding | The three models in 3.2, with and without the BGE query prefix | Tests whether a larger model improves results enough to justify its size |
+| **R2** Embedding *(optional)* | The three models in 3.2, with and without the BGE query prefix | Tests whether a larger model improves results enough to justify its size |
 | **R3** Retriever | Dense vs BM25 vs hybrid with RRF | Ingredient names need exact matches and cravings need semantic ones. RRF combines the two by rank, so their scores don't need to be comparable |
 | **R4** Query rewriting | Raw request vs structured rewrite vs HyDE | Cravings are vague and embeddings handle negation poorly, as in the example below |
-| **R5** Reranking | None vs `bge-reranker-base` vs `ms-marco-MiniLM-L6-v2`, reordering the top 50 | Precision may improve, at a CPU latency cost we need to measure |
-| **R6** Context size | K = 3 vs K = 5, and MMR on vs off | The SLM's context is small, and near-duplicate recipes make rerolls feel the same |
+| **R5** Reranking *(optional)* | None vs `bge-reranker-base` vs `ms-marco-MiniLM-L6-v2`, reordering the top 50 | Precision may improve, at a CPU latency cost we need to measure |
+| **R6** Context size *(optional)* | K = 3 vs K = 5, and MMR on vs off | The SLM's context is small, and near-duplicate recipes make rerolls feel the same |
 
-Structured rewriting has the SLM turn the craving into a query and explicit exclusions. For example, the craving "something comforting, no mushrooms, not too heavy" with chicken and rice available becomes:
+Structured rewriting has the SLM turn the craving into a query, explicit exclusions and tags. For example, the craving "something comforting, no mushrooms, not too heavy" with chicken and rice available becomes:
 
 ```json
-{"query": "comforting light chicken and rice dinner", "exclude": ["mushrooms"]}
+{"query": "comforting light chicken and rice dinner", "exclude": ["mushrooms"], "tags": ["low_calorie"]}
 ```
 
-`exclude` becomes a hard filter, because leaving "no mushrooms" in the text would pull the search *towards* mushrooms. HyDE instead embeds a short hypothetical recipe. Filters still apply to its search, so an allergen in the invented text can't let an unsafe recipe through. Both approaches add one SLM call, which counts towards their latency.
+`exclude` becomes a hard filter, because leaving "no mushrooms" in the text would pull the search *towards* mushrooms. `tags` maps mood words to the rule-based tags in 3.3, so "not too heavy" becomes `low_calorie`, a boost, and "meat-free" would become `vegetarian`, a filter. HyDE instead embeds a short hypothetical recipe. Filters still apply to its search, so an allergen in the invented text can't let an unsafe recipe through. Both approaches add one SLM call, which counts towards their latency.
 
 **How a winner is chosen,** using the golden dataset (section 2):
 
@@ -310,15 +314,27 @@ Structured rewriting has the SLM turn the craving into a query and explicit excl
 
 We adopt a more complex option only if nDCG@5 improves by at least 0.02, the paired bootstrap 95% interval excludes zero, and latency stays within target. Otherwise the simpler option stays. These thresholds are our proposed starting point and may change once the golden dataset's size is final.
 
+**Status (week 10, Dec 2): R1 and R3 have run, not yet scored.** `python -m rag.experiments` sent all 1,760 test requests (560 from golden set v2, 1,200 from the first set) through the five setups, using `search_recipes` with the hard filters, the raw request as the query and the 1,200 golden recipes left out. It saved each setup's top 10 and timed every query (`results/rag/`). The setups ran interleaved, all five on one request before the next in a rotating order, so a slow patch of the laptop slows every setup alike.
+
+| Setup | Experiment | Leaked recipes | p50 / p95 latency | Top-10 overlap with baseline |
+| --- | --- | --- | --- | --- |
+| One chunk per recipe, dense (baseline) | R1, R3 | 0 | 42 / 187 ms | – |
+| Ingredient and step sections | R1 | 0 | 60 / 218 ms | 0.32 |
+| Fixed 256 tokens, 64 overlap | R1 | 0 | 59 / 213 ms | 0.85 |
+| BM25 | R3 | 0 | 22 / 80 ms | 0.09 |
+| Hybrid, RRF | R3 | 0 | 54 / 193 ms | 0.41 |
+
+Every setup returned 10 recipes for every request, with no allergen leak and far inside the 1 s target, so neither gate decides between them. Their results differ a lot, apart from fixed-size chunks, which mostly return the baseline's recipes because most recipes fit in one 256-token window. The choice therefore rests on nDCG@5 and Precision@5 from the pooled labels, scored together with R4. Pooling every setup's top 10 gives 42,334 recipes to judge (24 per request); pooling only the top 5 gives 21,727 (12 per request; 6,964 for golden set v2 alone).
+
 **If time allows,** we will add a corrective RAG step to the agent loop: when the best reranked score falls below a threshold, the agent rewrites the query or searches the web instead of generating from weak context (section 4).
 
 **What this section needs from the others:**
 
-- **Section 1:** normalized ingredient names, allergen tags and the corpus subset to index.
+- **Section 1:** normalized ingredient names, allergen tags and `allergen_status` on the recipe pool.
 - **Section 2:** test cases with pooled retrieval labels, in addition to the end-to-end checks.
-- **Section 7:** time for experiments R1 to R6 in the timeline.
+- **Section 7:** time for experiments R1, R3 and R4 in the timeline, and for R2, R5 and R6 if it allows.
 
-**References:** [RecipeNLG](https://github.com/Glorf/recipenlg), [BGE model card](https://huggingface.co/BAAI/bge-small-en-v1.5), [Qdrant indexing](https://qdrant.tech/documentation/manage-data/indexing/), [Qdrant hybrid search](https://qdrant.tech/documentation/search-tuning/hybrid-search/), [Faiss ID filtering](https://github.com/facebookresearch/faiss/wiki/Setting-search-parameters-for-one-query), [pgvector HNSW filtering](https://supabase.com/docs/guides/ai/vector-indexes/hnsw-indexes.md), [Chroma filters](https://docs.trychroma.com/reference/where-filter). HyDE and corrective RAG come from Lecture 5.
+**References:** [BGE model card](https://huggingface.co/BAAI/bge-small-en-v1.5), [Qdrant indexing](https://qdrant.tech/documentation/manage-data/indexing/), [Qdrant hybrid search](https://qdrant.tech/documentation/search-tuning/hybrid-search/), [Faiss ID filtering](https://github.com/facebookresearch/faiss/wiki/Setting-search-parameters-for-one-query), [pgvector HNSW filtering](https://supabase.com/docs/guides/ai/vector-indexes/hnsw-indexes.md), [Chroma filters](https://docs.trychroma.com/reference/where-filter). HyDE and corrective RAG come from Lecture 5.
 
 <!-- END 3 -->
 
@@ -346,7 +362,7 @@ All tools live in one MCP server. "Pipeline" tools are called by the backend dir
 | Tool | Input | Output | Called by | Backed by |
 | --- | --- | --- | --- | --- |
 | `get_profile` | `profile_id` | allergens (EU families), dislikes, likes | Pipeline | SQLite profile store |
-| `search_recipes` | `query`, `exclude[]`, `profile_id`, `shown_ids[]`, `k` | top K full recipes with source links | Pipeline | Qdrant (section 3) |
+| `search_recipes` | `query`, `exclude[]`, `profile_id`, `shown_ids[]`, `k`, `tags[]` | top K full recipes with `allergens`, `allergen_status`, `tags` and source link (`url`), plus `relaxed` (dislikes and diet tags let go because too few recipes were left) | Pipeline | Qdrant (section 3) |
 | `check_allergens` | recipe JSON, `profile_id` | pass, or violations `[{ingredient, allergen}]` | Pipeline | Allergen taxonomy (section 6) |
 | `check_safety` | recipe JSON | blocked ingredients, unsafe steps with a corrected instruction | Pipeline | Blocklist and temperature rules (section 6) |
 | `estimate_nutrition` | recipe JSON, `servings` | per-serving kcal, fat, sugar, salt, % of daily values, `ok` / `warn` / `over` | Pipeline | `recipe_eval/nutrition.py`, USDA (section 1) |
@@ -937,9 +953,9 @@ The plan runs from week 7 (Nov 9) to the final presentation in week 14 (Jan 11�
 
 | Experiment | Owner | Week |
 | --- | --- | --- |
-| R1 chunking, R3 retriever type | Mihai | 9 (run), 10 (scored) |
+| R1 chunking, R3 retriever type | Mihai | 10 (run Dec 2; scored with R4 on the pooled labels) |
 | R4 query rewriting | Mihai | 10 |
-| R2 embedding model, R5 reranking, R6 context size | Mihai | Only if time allows *(cuttable)* |
+| R2 embedding model, R5 reranking, R6 context size | Mihai | Optional, only if time allows *(cuttable)* |
 | Base SLM comparison on the golden set | Luca | 10 (Dec 1; results in section 5) |
 | Pilot QLoRA run (Qwen3.5-0.8B) | Luca, Marius | 12 |
 | Full QLoRA training (Qwen3.5-4B) | Luca | Break |
@@ -968,5 +984,7 @@ Changes to this plan are recorded here through PRs, with the reason for each cha
 | 2026-12-01 | Qwen3.5-4B stays the primary model; Qwen3.5-0.8B and Qwen3.5-2B replace Granite 4.2-3B and Ministral 3-3B as baselines (#30) | Sizes within one family isolate the effect of model size; results in section 5 |
 | 2026-12-01 | The week 12 pilot QLoRA run uses Qwen3.5-0.8B; the full run over the break uses Qwen3.5-4B (#30) | The pilot tests the training pipeline at low cost |
 | 2026-12-01 | Week 9 reassignments: Răzvan takes the recipe pool download, `ui/API.md`, then UI wiring, the scraper, nutrition thresholds (moved from Marius) and training examples; Marius builds `check_allergens` and `check_safety` in week 9 (#28, #29, #33, #34) | Răzvan's week 7–8 data tasks were already covered by the week 8 golden-set work; Marius's weeks 10–11 are review-only in this plan |
+| 2026-12-02 | R1 and R3 ran on Dec 2 (week 10) instead of week 9, on all 1,760 test requests with every query timed; they are still scored with R4 on the pooled labels | The chunk collections and BM25 vectors needed the re-tagged index (16 allergens, `allergen_status`) first; a first run that timed the setups one after another was redone interleaved, because laptop load made its latencies incomparable |
+| 2026-12-02 | Section 3 updated for the 23,395-recipe pool: index sizing, R2, R5 and R6 marked optional, rule-based tags as filters (diet) or boosts (mood) in `search_recipes` and in the rewrite, dislikes filtered on `words` (#22) | RecipeNLG was dropped in section 1, and the tags exist as rule-based labels (section 2) |
 
 <!-- END 7 -->

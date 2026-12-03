@@ -7,17 +7,20 @@ Two sources:
 Every recipe comes out as a dict:
   recipe_id, title, ingredients (lines with amounts), steps, ingredient_names (staples removed),
   source, category, nutrition_basis, servings, servings_estimated, nutrition_per_serving, nutrition_totals,
-  single_step, tags, allergens, allergens_steps_only, allergens_known, eval_holdout
+  single_step, tags, allergens, allergens_steps_only, allergens_known, allergens_checked, allergen_status,
+  ingredients_norm, words, url, eval_holdout
 
 Allergens are computed from each recipe's own text with recipe_eval.allergens; data/recipe_allergens.json is
-only used to cross-check them (see _finish).
+used to cross-check them and to read each recipe's allergen_status (see _finish).
 """
 import json
 import math
+import re
 
 from recipe_eval import allergens as A
 from recipe_eval import labels as L
 from recipe_eval import scoring as S
+from recipe_eval.normalize import ingredients_norm as norm_ingredients
 
 from .common import ROOT
 
@@ -25,6 +28,16 @@ EVAL_PATH = ROOT / "data" / "eval_examples.jsonl"
 POOL_PATH = ROOT / "data" / "recipes_merged.jsonl"
 ALLERGENS_PATH = ROOT / "data" / "recipe_allergens.json"
 NUTRIENTS = ("kcal", "protein_g", "carb_g", "fat_g")
+# The allergens recipe_eval/allergens.py can detect: whatever data/allergen_map.json lists. Adding an allergen there
+# (keywords and all) is enough for it to be tagged, stored and filterable after the next refresh or rebuild.
+ALLERGEN_NAMES = tuple(json.loads(A.MAP_PATH.read_text(encoding="utf8"))["allergens"])
+_WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+
+
+def recipe_words(ingredients, steps):
+    """Every distinct lowercase word in a recipe's ingredient lines and steps. The dislike filter matches these
+    exactly (steps too, because some ingredient lists are incomplete and the ingredient only appears there)."""
+    return sorted(set(_WORD.findall(" ".join(list(ingredients) + list(steps)).lower())))
 
 
 def _read_jsonl(path):
@@ -50,14 +63,15 @@ def ingredient_names(lines):
     return list(dict.fromkeys(n for n in names if n and not S.is_staple(n)))
 
 
-def _tags(ingredients, basis, per_serving, totals):
-    """Same rules as recipe_eval.labels.row_tags, so a recipe gets the same mood tags as in the dataset."""
+def recipe_tags(ingredients, steps, basis, per_serving, totals):
+    """Same rules as recipe_eval.labels.row_tags, so a recipe gets the same mood and diet tags as in the dataset
+    (the keyword tags read the steps too). Fiber is not passed: no tag rule uses it."""
     if basis.startswith("label") and per_serving:
-        return L.all_tags(ingredients, *(per_serving[k] for k in NUTRIENTS))
+        return L.all_tags(ingredients, *(per_serving[k] for k in NUTRIENTS), steps=steps)
     if basis == "computed, no servings" and totals:
         return L.all_tags(ingredients, *(totals[k] for k in NUTRIENTS), None,
-                          per_serving=False, margin=L.COMPUTED_MARGIN)
-    return L.all_tags(ingredients)
+                          per_serving=False, margin=L.COMPUTED_MARGIN, steps=steps)
+    return L.all_tags(ingredients, steps=steps)
 
 
 class AllergenMismatch(ValueError):
@@ -68,22 +82,37 @@ def _same(a, b):
     return sorted(a["allergens"]) == sorted(b["allergens"]) and sorted(a["steps_only"]) == sorted(b["steps_only"])
 
 
+def read_allergen_file(path=None):
+    """data/recipe_allergens.json: {recipe_id: {allergens, steps_only, allergen_status}}, or {} if missing."""
+    try:
+        return json.loads((path or ALLERGENS_PATH).read_text(encoding="utf8"))
+    except OSError:
+        return {}
+
+
+def allergen_status(recipe_id, computed, known):
+    """'verified' or 'unverified', read from the allergen file (it needs the pool's ingredient coverage, which only
+    scripts/add_pool_fields.py has). A recipe the file doesn't list is 'unverified': the safe direction, since only
+    verified recipes reach a user with allergies. An allergen found only in the steps always means 'unverified'."""
+    status = known.get(recipe_id, {}).get("allergen_status", "unverified")
+    return "unverified" if computed["steps_only"] else status
+
+
 def _finish(recipes, holdout, allergens_path=None):
-    """Add tags, allergens and the eval-holdout flag to every recipe.
+    """Add tags, allergens, allergen status, normalized ingredients and the eval-holdout flag to every recipe.
 
     Allergens are always computed from the recipe's own ingredient lines and steps, never looked up by recipe_id
     alone: recipe_ids are assigned by row order, so a regenerated pool paired with an old data/recipe_allergens.json
-    would silently give recipes another recipe's allergens. The file is only a cross-check, and any disagreement
-    stops the build (AllergenMismatch)."""
+    would silently give recipes another recipe's allergens. The file is a cross-check (any disagreement stops the
+    build: AllergenMismatch) and the source of allergen_status, which is only trusted once the allergens agree."""
     path = allergens_path or ALLERGENS_PATH
-    try:
-        known = json.loads(path.read_text(encoding="utf8"))
-    except OSError:
-        known = {}
+    known = read_allergen_file(path)
     checked, mismatches = 0, []
     for r in recipes:
         r["ingredient_names"] = ingredient_names(r["ingredients"])
-        r["tags"] = _tags(r["ingredients"], r["nutrition_basis"], r["nutrition_per_serving"], r["nutrition_totals"])
+        r["ingredients_norm"] = norm_ingredients(r["ingredients"])
+        r["tags"] = recipe_tags(r["ingredients"], r["steps"], r["nutrition_basis"], r["nutrition_per_serving"],
+                                r["nutrition_totals"])
         a = A.recipe_allergens(r["ingredients"], r["steps"])
         if r["recipe_id"] in known:
             checked += 1
@@ -92,6 +121,9 @@ def _finish(recipes, holdout, allergens_path=None):
         r["allergens"] = a["allergens"]
         r["allergens_steps_only"] = a["steps_only"]
         r["allergens_known"] = True
+        r["allergens_checked"] = list(ALLERGEN_NAMES)   # which allergens this recipe was checked for
+        r["allergen_status"] = allergen_status(r["recipe_id"], a, known)
+        r["words"] = recipe_words(r["ingredients"], r["steps"])
         r["eval_holdout"] = r["recipe_id"] in holdout
     if mismatches:
         raise AllergenMismatch(
@@ -124,6 +156,7 @@ def load_eval(path=EVAL_PATH):
             "nutrition_per_serving": {k: _num(per[k]) for k in NUTRIENTS} if per else None,
             "nutrition_totals": {k: _num(tot[k]) for k in NUTRIENTS} if tot else None,
             "single_step": len(g["steps"]) < 2,
+            "url": None,        # not stored in the test set; the pool index has it
         })
     return _finish(out, {r["recipe_id"] for r in out})
 
@@ -155,6 +188,7 @@ def load_pool(path=POOL_PATH):
             "nutrition_per_serving": per,
             "nutrition_totals": tot,
             "single_step": bool(r.get("single_step", len(r["directions"]) < 2)),
+            "url": r.get("url") or None,   # allrecipes.com link for xiaoxl recipes; Kaggle recipes have none
         })
     holdout = eval_ids() if EVAL_PATH.exists() else set()
     return _finish(out, holdout)
@@ -163,6 +197,12 @@ def load_pool(path=POOL_PATH):
 def load(source):
     """source: 'eval' or 'pool'."""
     return {"eval": load_eval, "pool": load_pool}[source]()
+
+
+def bm25_text(r):
+    """The text BM25 indexes for one recipe: title and ingredient names only (section 3.1), so a pantry search for
+    "chicken" matches recipes built on chicken, not ones that mention it once in the steps."""
+    return f"{r['title']}\n{', '.join(r['ingredient_names'])}"
 
 
 def chunk_text(r):

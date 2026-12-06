@@ -200,7 +200,14 @@ Example response:
 
 `POST /api/recipe`
 
-The UI triggers this when the user submits the recipe form after choosing a profile. The form requires at least one pantry ingredient or a craving. `filters` are the tags and display labels derived from the craving by the UI; the complete profile provides the allergen, dislike, and like context.
+The UI triggers this when the user submits the recipe form after choosing a profile. The request includes the selected profile and every form value: pantry ingredients, free-text craving, and serving count. The prototype derives matching tags from the craving with `parseCraving`; clients send the craving text, not derived `filters`. The backend can adapt this to the recipe prompt schema (`ingredients`, `tags`, optional `craving`, and profile `allergens`/`dislikes`) used by `recipe_eval/prompt.py`.
+
+Constraints from the UI:
+
+- Require at least one pantry ingredient or a non-empty craving.
+- `servings` is an integer from 1 through 12.
+- The prototype excludes recipes that conflict with profile allergens or dislikes. It sends `likes` as part of the profile context, but the current candidate scorer and `recipe_eval/prompt.py` do not use likes; a backend may treat them as soft preferences rather than hard constraints.
+- The model recipe output has `title` (string), `servings` (number), `ingredients` (string array), and `steps` (string array). The API adds `id` for UI tracking. If no safe recipe is possible due to allergens, the model may return a refusal instead.
 
 Example request:
 
@@ -215,15 +222,11 @@ Example request:
   },
   "pantry": ["chicken", "rice", "spinach"],
   "craving": "Something comforting, with only one pot to wash",
-  "servings": 2,
-  "filters": [
-    {"tag": "comforting", "label": "Comforting"},
-    {"tag": "one pot", "label": "One pot"}
-  ]
+  "servings": 2
 }
 ```
 
-Example response:
+Example successful response:
 
 ```json
 {
@@ -245,7 +248,15 @@ Example response:
 }
 ```
 
-The recipe fields follow the model output in `recipe_eval/prompt.py`; `id` is added by the API so the UI can identify recipes for rerolls.
+Example refusal response:
+
+```json
+{
+  "refusal": "I couldn't make a recipe that avoids the listed allergens."
+}
+```
+
+The refusal shape follows `recipe_eval/prompt.py`. Invalid requests use the shared `Error` response model (for example, `400 Bad Request` when both pantry and craving are empty).
 
 ## Reroll
 
@@ -253,7 +264,7 @@ The recipe fields follow the model output in `recipe_eval/prompt.py`; `id` is ad
 
 `POST /api/recipe/reroll`
 
-The UI triggers this when the user selects **Another recipe**. It resubmits the current profile and recipe request context, and excludes all recipe IDs already shown for that request.
+The UI triggers this when the user selects **Another recipe**. It resubmits the current profile and form values, and includes recipe IDs already shown so the backend can avoid returning duplicates. The same pantry/craving and serving constraints as `POST /api/recipe` apply.
 
 Example request:
 
@@ -269,10 +280,6 @@ Example request:
   "pantry": ["chicken", "rice", "spinach"],
   "craving": "Something comforting, with only one pot to wash",
   "servings": 2,
-  "filters": [
-    {"tag": "comforting", "label": "Comforting"},
-    {"tag": "one pot", "label": "One pot"}
-  ],
   "exclude_recipe_ids": ["r1", "r2"]
 }
 ```

@@ -264,7 +264,7 @@ The refusal shape follows `recipe_eval/prompt.py`. Invalid requests use the shar
 
 `POST /api/recipe/reroll`
 
-The UI triggers this when the user selects **Another recipe**. It resubmits the current profile and form values, and includes recipe IDs already shown so the backend can avoid returning duplicates. The same pantry/craving and serving constraints as `POST /api/recipe` apply.
+The UI triggers this when the user selects **Another recipe** on the latest chat recipe. It reuses the active profile and current request (`pantry`, `craving`, and `servings`) and excludes every recipe ID already shown for that request. The exclusion list resets when a new request starts. The same input constraints as `POST /api/recipe` apply.
 
 Example request:
 
@@ -306,7 +306,14 @@ Example response:
 }
 ```
 
-The response uses the same recipe JSON fields as `POST /api/recipe`, with a new `id` that can be excluded in a later reroll.
+The response uses the same recipe JSON fields as `POST /api/recipe`, with a new `id` that can be excluded in a later reroll. If no eligible recipe remains, return `200 OK` with an exhausted result so the UI can show its “no more recipes” message:
+
+```json
+{
+  "exhausted": true,
+  "message": "No more recipes match this request."
+}
+```
 
 ## Swap Ingredient
 
@@ -314,7 +321,7 @@ The response uses the same recipe JSON fields as `POST /api/recipe`, with a new 
 
 `POST /api/recipe/swap`
 
-The UI opens swap options from a predefined substitute list for each ingredient. Options already present in the recipe are omitted, and options that conflict with the selected profile are disabled. The UI applies the selected swap to the current recipe version, then runs its safety and nutrition checks. `ingredient_index` is zero-based in the recipe's ordered `ingredients` array.
+The UI triggers this when the user chooses a replacement from **Swap** on an ingredient in a recipe card. `ingredient_index` is zero-based in the current recipe's ordered `ingredients` array; `replacement` is the chosen ingredient name. Valid replacements come from the UI's predefined substitute map for that ingredient. Options already present in the recipe are omitted, and options conflicting with the profile's allergens or dislikes are disabled. After applying a valid replacement, the UI runs its safety and nutrition checks and stores the result as a new version. Reject invalid indices, unavailable replacements, or profile-conflicting replacements with the shared `Error` response.
 
 Example request:
 
@@ -377,7 +384,7 @@ Example response:
 
 `POST /api/recipe/refine`
 
-The UI triggers this from a refine chip or a supported free-text refinement. The available chips and corresponding `operation` values are:
+The available refine chips and corresponding `operation` values are:
 
 | UI chip | `operation` |
 |---|---|
@@ -387,7 +394,17 @@ The UI triggers this from a refine chip or a supported free-text refinement. The
 | Less salt | `lesssalt` |
 | More protein | `protein` |
 
-The operation is applied to the selected recipe version and profile context; the UI then runs safety and nutrition checks and stores the result as a new version.
+The UI triggers this from a refine chip, or from supported free text in the chat composer. In chat, chip labels are entered as text and mapped to an operation; free text is recognized when it matches one of these cues:
+
+| `operation` | Example recognized text |
+|---|---|
+| `spicier` | spicy, hot, chili, heat |
+| `richer` | rich, cream, indulgent, decadent |
+| `simpler` | simple, easier, easy, less work, fewer steps |
+| `lesssalt` | salt, sodium, light, health |
+| `protein` | protein, filling, more chicken, more meat |
+
+Unrecognized text does not trigger a refine request in the prototype. The operation is applied to the selected recipe version and profile context; the UI then runs allergen, nutrition, and safety checks and stores a successful result as a new version. Some operations cannot change some recipes; in that case the UI displays a message and does not create a version.
 
 Example request:
 
@@ -440,6 +457,14 @@ Example response:
     "Add rice and liquid, cover, and cook until tender.",
     "Stir in spinach, garlic, and lemon before serving."
   ]
+}
+```
+
+Example no-op response (`200 OK`; no new recipe version is created):
+
+```json
+{
+  "noop": "There is no main protein to increase in this recipe."
 }
 ```
 

@@ -5,9 +5,9 @@ Run from anywhere:
     python scripts/download_data.py --zip nibble_data.zip  # use a zip you were sent
     python scripts/download_data.py --force                # replace local copies that differ
 
-The zip holds data/ and usda_sr/. Files you already have are left alone (so files tracked by git are never touched
-without --force). The three large generated files are checked against SHA-256 sums, so everyone works with the same
-recipe_ids and fields. Standard library only.
+The zip holds data/ and the USDA SR Legacy CSVs under usda_sr/. Files you already have are left alone (so files
+tracked by git are never touched without --force). The three large generated files are checked against SHA-256 sums,
+so everyone works with the same recipe_ids and fields. Standard library only.
 """
 import argparse
 import hashlib
@@ -25,6 +25,11 @@ CHECKSUMS = {  # update these when a new data version is released
     "data/train_examples.jsonl": "e37c54abf27154901e5c78671f6d65554faac081ae3bd56ad889d500db6b817e",
     "data/val_examples.jsonl": "5e92efdc1f4ed48aceb55520731bfb2199246f63714c803d31e68728fa5d5c75",
 }
+USDA_DIR = "usda_sr/FoodData_Central_sr_legacy_food_csv_2018-04"
+USDA_FILES = tuple(
+    f"{USDA_DIR}/{name}"
+    for name in ("food.csv", "food_nutrient.csv", "measure_unit.csv", "food_portion.csv")
+)
 ALLOWED_TOP = {"data", "usda_sr"}
 
 
@@ -64,6 +69,9 @@ def extract(zip_path, root, force):
             with z.open(name) as f:
                 if sha256(f) != want:
                     sys.exit(f"checksum mismatch for {name}: this zip is a different data version")
+        for name in USDA_FILES:
+            if name not in names:
+                sys.exit(f"the zip does not contain required USDA SR Legacy file {name}")
         written = kept = 0
         for m in members:
             target = root / m.filename
@@ -83,7 +91,17 @@ def verify(root):
     bad = [n for n, want in CHECKSUMS.items() if not (root / n).is_file() or file_sha256(root / n) != want]
     for n in bad:
         print("DIFFERENT OR MISSING:", n)
-    return not bad
+    missing_usda = [n for n in USDA_FILES if not (root / n).is_file()]
+    for n in missing_usda:
+        print("MISSING USDA SR LEGACY FILE:", n)
+    return not bad and not missing_usda
+
+
+def is_ready(root):
+    return (
+        all((root / n).is_file() and file_sha256(root / n) == want for n, want in CHECKSUMS.items())
+        and all((root / n).is_file() for n in USDA_FILES)
+    )
 
 
 def main():
@@ -93,7 +111,7 @@ def main():
     ap.add_argument("--force", action="store_true", help="overwrite existing files with the zip's copies")
     ap.add_argument("--root", default=Path(__file__).resolve().parent.parent, type=Path, help="project root")
     a = ap.parse_args()
-    if not a.force and (a.root / "usda_sr").is_dir() and all((a.root / n).is_file() for n in CHECKSUMS) and verify(a.root):
+    if not a.force and is_ready(a.root):
         print("data already up to date")
         return
     with tempfile.TemporaryDirectory() as tmp:
@@ -102,7 +120,7 @@ def main():
             download(a.url, zip_path)
         extract(zip_path, a.root, a.force)
     if not verify(a.root):
-        sys.exit("some local files differ from this data version; run again with --force to replace them")
+        sys.exit("required data is missing or differs from this data version; rerun with --force to replace existing files")
     print("done: data matches the expected version")
 
 

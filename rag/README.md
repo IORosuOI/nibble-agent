@@ -126,6 +126,27 @@ latencies stay comparable. A dropped connection to Qdrant is retried once. It wr
 - `summary.json`: per setup and set, the leak rate, recipes returned, requests short of k or relaxed, p50 and p95
   latency, and the top-10 overlap with the baseline. It exits with code 1 if any setup leaked.
 
+**8. Experiment R4, labels and scoring.** R4 calls the SLM before retrieval, so it runs on the labelling sample only.
+It needs an OpenAI-compatible server: LM Studio with `qwen3.5-4b` (Q4_K_M) by default, or Ollama with `--llm-url
+http://localhost:11434/v1 --llm-model qwen3.5:4b`.
+
+```
+python -m rag.labelling sample      # 150 golden set v2 requests, fixed seed -> results/rag/sample.json
+python -m rag.experiments --sets golden_v2 --setups baseline rewrite hyde --cases results/rag/sample.json --out results/rag/r4
+python -m rag.labelling file        # every setup's top 5 for the sample -> results/rag/labels/to_label.csv
+python -m rag.score                 # after grading -> nDCG@5, Precision@5, bootstrap intervals, the decision
+```
+
+- `rewrite`: the SLM turns the request into `{"query", "exclude", "tags"}`; the query is searched, `exclude` is added
+  to the filters (an allergen word becomes a hard filter), diet tags become filters. `hyde`: the SLM writes a short
+  made-up recipe, embedded like an indexed recipe and searched. A missing or unusable answer falls back to the raw
+  query and is counted. Profile allergens are hard filters whatever the model writes.
+- The model's answers are cached in `results/rag/r4/llm.jsonl` with their time (`slm_ms`), so retrieval can be rerun
+  without calling the model. The summary reports the model call next to retrieval latency.
+- Grading instructions for the labels are in `docs/retrieval-labels.md`. The scorer applies the rule from section 3.4:
+  a setup replaces the baseline only with 0 leaks, nDCG@5 at least 0.02 higher, a 95% interval above zero and p95
+  retrieval latency within 1 s.
+
 **The `search_recipes` tool** (what the MCP server exposes; the logic is in `tool.py`):
 
 ```python
@@ -155,8 +176,9 @@ print(result.relaxed)   # dislikes and diet tags that had to be let go because t
   `allergen_status` yet (`UnfilterableAllergen`), or a word that isn't an allergen at all (`UnknownAllergen`).
 
 Lower level, without profiles: `rag.search.search(query, k, exclude_allergens, exclude_recipe_ids, exclude_eval_set,
-dislikes, tags, mode, chunking)` returns each hit as the full stored recipe plus its `score`. `search_recipes` also
-takes `mode` and `chunking` (keyword only, for the experiments; the MCP server leaves them at dense and recipe). From the command line:
+dislikes, tags, mode, chunking, as_document)` returns each hit as the full stored recipe plus its `score`.
+`search_recipes` also takes `mode`, `chunking` and `as_document` (keyword only, for the experiments; the MCP server
+leaves them at dense, recipe and off). From the command line:
 `python -m rag.search "chicken dinner" --no milk --tags vegan spicy`.
 
 **Tests** (no Docker needed: they build a throwaway in-memory index of 150 test recipes, about a minute):
@@ -175,7 +197,11 @@ python -m unittest discover -s tests -t . -v
 | `search.py` | Search with filters (allergens, dislikes, diet tags, recipes already shown, test set) in dense, BM25 or hybrid mode, and the allergen filter checks |
 | `chunking.py` | The R1 chunk collections (`sections`, `fixed256`): build, grouped search, payload sync and check |
 | `tool.py` | `search_recipes`: profile in, top k safe recipes out (wrapped by `mcp_server/server.py`) |
-| `experiments.py` | Experiments R1 and R3: every test request through each setup, top 10 and time saved, labelling pool, summary |
+| `experiments.py` | Experiments R1, R3 and R4: test requests through each setup, top 10 and time saved, labelling pool, summary |
+| `rewrite.py` | R4: the SLM rewrite and HyDE prompts, the model client, answer parsing and cache |
+| `labelling.py` | The labelling sample and the file of recipes to grade; reads the grades back |
+| `score.py` | nDCG@5, Precision@5, paired bootstrap intervals and the decision rule |
+| `../tests/test_rag_scoring.py` | Tests for R4 parsing, the labelling file and the scorer (no Qdrant needed) |
 | `../tests/test_rag_tool.py` | Tests for the tool, on an in-memory index |
 
 ## Reports

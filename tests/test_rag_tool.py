@@ -19,7 +19,8 @@ from rag.build_index import add_bm25, create_collection, index_recipes, refresh_
 from rag.chunking import (CHUNKINGS, WINDOW, _tokenizer, build_chunks, check_chunks, collection_name, fixed_chunks,
                           section_chunks, sync_chunk_payloads)
 from rag.common import SPARSE, get_client, point_id
-from rag.experiments import SETUPS, build_pool, load_cases, percentile, raw_query, run_all, run_case, summarize
+from rag.experiments import (DEFAULT_SETUPS, build_pool, load_cases, percentile, raw_query, run_all, run_case,
+                             summarize)
 from rag.load import ALLERGEN_NAMES, chunk_text, load_eval
 from rag.search import (MODES, UnfilterableAllergen, UnknownAllergen, UnknownTag, allergen_key, index_bm25_count,
                         mentions, search, word_forms)
@@ -349,14 +350,15 @@ class SearchRecipesTest(unittest.TestCase):
                   + [c for c in cases if c["set"] == "first_set"][:3])
         with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
             runs = run_all(picked, client=self.client, collection=COLLECTION, exclude_eval_set=False, out=out)
-            for s in SETUPS:
+            for s in DEFAULT_SETUPS:
                 with open(f"{out}/runs/{s}.jsonl", encoding="utf-8") as f:
                     self.assertEqual(sum(1 for _ in f), len(picked))
         for s, records in runs.items():   # records in case order; every setup takes every position in turn
             self.assertEqual([r["case_id"] for r in records], [c["case_id"] for c in picked])
-            self.assertEqual({r["position"] for r in records}, set(range(len(SETUPS))))
+            self.assertEqual({r["position"] for r in records}, set(range(len(DEFAULT_SETUPS))))
         for i in range(len(picked)):      # each request: every setup once, at a different position
-            self.assertEqual(sorted(runs[s][i]["position"] for s in SETUPS), list(range(len(SETUPS))))
+            self.assertEqual(sorted(runs[s][i]["position"] for s in DEFAULT_SETUPS),
+                             list(range(len(DEFAULT_SETUPS))))
         summary = summarize(runs)
         for s, records in runs.items():
             self.assertEqual(summary[s]["all"]["errors"], 0, [r.get("error") for r in records])
@@ -398,6 +400,30 @@ class SearchRecipesTest(unittest.TestCase):
                 rec = run_case(case, "baseline", client=self.client, collection=COLLECTION, exclude_eval_set=False)
             self.assertIn("ResponseHandlingException", rec["error"])
             self.assertEqual(rec["attempts"], 2)
+
+    def test_experiment_r4_uses_the_model_answer_and_falls_back(self):
+        case = load_cases(["first_set"])[0]
+        cid = case["case_id"]
+        cache = {(cid, "rewrite"): {"text": '```json\n{"query": "chicken dinner", "exclude": ["eggs"], '
+                                            '"tags": ["vegetarian", "cozy"]}\n```', "slm_ms": 5000.0},
+                 (cid, "hyde"): {"text": "Chicken Rice Bowl\nIngredients: chicken, rice, garlic\nDirections: Cook "
+                                         "the rice. Fry the chicken. Serve together.", "slm_ms": 12000.0}}
+        kw = dict(client=self.client, collection=COLLECTION, exclude_eval_set=False)
+        rw = run_case(case, "rewrite", llm_cache=cache, **kw)
+        self.assertEqual((rw["query"], rw["exclude"], rw["fallback"], rw["slm_ms"]),
+                         ("chicken dinner", ["eggs"], False, 5000.0))
+        self.assertIn("vegetarian", rw["diet_tags"])
+        self.assertTrue(rw["hits"])
+        got = self.client.retrieve(COLLECTION, [point_id(h["recipe_id"]) for h in rw["hits"]], with_payload=True)
+        self.assertTrue(all("egg" not in p.payload["allergens"] for p in got))   # "eggs" became an allergen filter
+        hy = run_case(case, "hyde", llm_cache=cache, **kw)
+        self.assertTrue(hy["query"].startswith("Chicken Rice Bowl") and hy["hits"] and not hy["fallback"])
+        for setup in ("rewrite", "hyde"):   # no model answer: the raw query, marked as a fallback
+            rec = run_case(case, setup, llm_cache={}, **kw)
+            self.assertEqual((rec["query"], rec["fallback"]), (raw_query(case["request"]), True))
+        summary = summarize({"baseline": [run_case(case, "baseline", **kw)], "rewrite": [rw]})
+        self.assertEqual(summary["rewrite"]["all"]["slm_ms_p50"], 5000.0)
+        self.assertNotIn("slm_ms_p50", summary["baseline"]["all"])
 
     def test_experiment_percentile(self):
         self.assertEqual(percentile(list(range(1, 101)), 95), 95)

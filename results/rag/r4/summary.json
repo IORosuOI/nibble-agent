@@ -1,0 +1,189 @@
+{
+  "meta": {
+    "date": "2026-12-05T15:28:22+00:00",
+    "k": 10,
+    "sets": [
+      "golden_v2"
+    ],
+    "limit": null,
+    "cases_file": "results/rag/sample.json",
+    "interleaved": true,
+    "llm": {
+      "url": null,
+      "model": "default (rag/rewrite.py)"
+    },
+    "setups": {
+      "baseline": {
+        "mode": "dense",
+        "chunking": "recipe",
+        "query": "raw"
+      },
+      "rewrite": {
+        "mode": "dense",
+        "chunking": "recipe",
+        "query": "rewrite"
+      },
+      "hyde": {
+        "mode": "dense",
+        "chunking": "recipe",
+        "query": "hyde"
+      }
+    },
+    "experiments": {
+      "R1": [
+        "baseline",
+        "sections",
+        "fixed256"
+      ],
+      "R3": [
+        "baseline",
+        "bm25",
+        "hybrid"
+      ],
+      "R4": [
+        "baseline",
+        "rewrite",
+        "hyde"
+      ]
+    },
+    "collection": "recipes",
+    "pool_requests": 150,
+    "pool_candidates": 3671
+  },
+  "summary": {
+    "baseline": {
+      "all": {
+        "requests": 150,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 5,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 200.7,
+        "ms_p95": 304.2,
+        "ms_max": 2700.44,
+        "within_latency_target": true,
+        "overlap_with_baseline": null
+      },
+      "golden_v2": {
+        "requests": 150,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 5,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 200.7,
+        "ms_p95": 304.2,
+        "ms_max": 2700.44,
+        "within_latency_target": true,
+        "overlap_with_baseline": null
+      }
+    },
+    "rewrite": {
+      "all": {
+        "requests": 150,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 3,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 129.49,
+        "ms_p95": 196.9,
+        "ms_max": 2607.2,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.11860243872627774,
+        "fallbacks": 0,
+        "slm_ms_p50": 5216.7,
+        "slm_ms_p95": 7550.4,
+        "total_ms_p50": 5333.64,
+        "total_ms_p95": 7916.8
+      },
+      "golden_v2": {
+        "requests": 150,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 3,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 129.49,
+        "ms_p95": 196.9,
+        "ms_max": 2607.2,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.11860243872627774,
+        "fallbacks": 0,
+        "slm_ms_p50": 5216.7,
+        "slm_ms_p95": 7550.4,
+        "total_ms_p50": 5333.64,
+        "total_ms_p95": 7916.8
+      }
+    },
+    "hyde": {
+      "all": {
+        "requests": 150,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 6,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 295.5,
+        "ms_p95": 429.94,
+        "ms_max": 2939.46,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.1353417096605951,
+        "fallbacks": 1,
+        "slm_ms_p50": 11966.1,
+        "slm_ms_p95": 16444.7,
+        "total_ms_p50": 12269.04,
+        "total_ms_p95": 16798.54
+      },
+      "golden_v2": {
+        "requests": 150,
+        "errors": 0,
+        "retried": 0,
+        "leaked_recipes": 0,
+        "leak_rate": 0.0,
+        "unverified_returned": 0,
+        "reference_returned": 6,
+        "mean_returned": 10,
+        "short_of_k": 0,
+        "empty": 0,
+        "relaxed": 0,
+        "ms_p50": 295.5,
+        "ms_p95": 429.94,
+        "ms_max": 2939.46,
+        "within_latency_target": true,
+        "overlap_with_baseline": 0.1353417096605951,
+        "fallbacks": 1,
+        "slm_ms_p50": 11966.1,
+        "slm_ms_p95": 16444.7,
+        "total_ms_p50": 12269.04,
+        "total_ms_p95": 16798.54
+      }
+    }
+  }
+}

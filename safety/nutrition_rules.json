@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0.0",
+  "database_name": "eu_adult_nutrition_reference_intakes",
+  "description": "EU adult reference intakes and contribution bands used by the nutrition checks in section 6.",
+  "sources_registry": {
+    "EU_REGULATION_1169_2011_ANNEX_XIII": {
+      "name": "Regulation (EU) No 1169/2011, Annex XIII",
+      "jurisdiction": "European Union",
+      "url": "https://eur-lex.europa.eu/eli/reg/2011/1169/eng"
+    }
+  },
+  "reference_intakes": {
+    "energy": {
+      "label": "Energy",
+      "value": 2000,
+      "unit": "kcal"
+    },
+    "fat": {
+      "label": "Total fat",
+      "value": 70,
+      "unit": "g"
+    },
+    "saturates": {
+      "label": "Saturated fat",
+      "value": 20,
+      "unit": "g"
+    },
+    "carbohydrate": {
+      "label": "Carbohydrates",
+      "value": 260,
+      "unit": "g"
+    },
+    "sugars": {
+      "label": "Sugars",
+      "value": 90,
+      "unit": "g"
+    },
+    "protein": {
+      "label": "Protein",
+      "value": 50,
+      "unit": "g"
+    },
+    "salt": {
+      "label": "Salt",
+      "value": 6,
+      "unit": "g"
+    }
+  },
+  "thresholds": {
+    "basis": "percent_of_reference_intake_per_serving",
+    "bands": [
+      {
+        "status": "normal",
+        "max_percent_exclusive": 50,
+        "behavior": "Display nutritional information."
+      },
+      {
+        "status": "warning",
+        "min_percent_inclusive": 50,
+        "max_percent_exclusive": 100,
+        "behavior": "Highlight the significant contribution."
+      },
+      {
+        "status": "high_contribution",
+        "min_percent_inclusive": 100,
+        "max_percent_inclusive": 150,
+        "behavior": "Display a more prominent warning."
+      },
+      {
+        "status": "very_high",
+        "min_percent_exclusive": 150,
+        "behavior": "Reduce quantities, substitute ingredients, or try another recipe."
+      }
+    ]
+  }
+}

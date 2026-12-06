@@ -274,7 +274,7 @@ dialog::backdrop{background:rgba(10,20,14,.45)}
   </header>
 
   <div class="banner" id="banner">
-    <p>Clickable prototype for the team. Recipes, profiles and agent steps are simulated in your browser; nothing is sent anywhere.</p>
+    <p>Profiles sync with the local backend when available. Recipe generation and agent steps are still simulated in your browser.</p>
     <button class="chip-x" id="banner-x" type="button" aria-label="Dismiss"></button>
   </div>
 
@@ -361,6 +361,29 @@ function el(tag, props = {}, ...kids) {
 const joinList = a => { a = a.filter(Boolean); return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; };
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+class BackendUnavailableError extends Error {}
+async function apiRequest(path, { method = 'GET', payload } = {}) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: payload === undefined ? {} : { 'Content-Type':'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload)
+    });
+  } catch {
+    throw new BackendUnavailableError('The profile service could not be reached.');
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('The profile service returned invalid JSON.');
+  }
+  if (!response.ok) {
+    throw new Error(data?.error?.message || `Profile request failed (${response.status}).`);
+  }
+  return data;
+}
 function lev(a, b) {
   const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
   for (let j = 1; j <= n; j++) d[0][j] = j;
@@ -543,15 +566,99 @@ let vocab = [];
   EXTRA.forEach(t => add(t, 'food'));
 })();
 
-let profiles = [
+const LOCAL_PROFILES = [
   { id:'p1', name:'Ana', likes:['garlic','lemon','spicy food'], dislikes:['mushrooms'], allergens:['lactose'] },
   { id:'p2', name:'Dad', likes:['soups','ginger'], dislikes:['cilantro'], allergens:['gluten'] },
   { id:'p3', name:'Radu', likes:['pasta','chickpeas'], dislikes:['olives'], allergens:['peanuts','tree nuts'] }
 ];
+let profiles = LOCAL_PROFILES.map(p => ({ ...p, likes:[...p.likes], dislikes:[...p.dislikes], allergens:[...p.allergens] }));
+let profileApiAvailable = false, profileApiChecked = false, profileOfflineNoticeShown = false;
 
 /* ---------- state ---------- */
 let activeProfile = null, request = null, shown = [], currentThread = null, composerMode = 'intro';
 const threads = [];
+
+function normalizeProfile(profile) {
+  if (!profile || typeof profile.id !== 'string' || typeof profile.name !== 'string') {
+    throw new Error('The profile service returned an invalid profile.');
+  }
+  return {
+    id:profile.id,
+    name:profile.name,
+    allergens:Array.isArray(profile.allergens) ? profile.allergens : [],
+    dislikes:Array.isArray(profile.dislikes) ? profile.dislikes : [],
+    likes:Array.isArray(profile.likes) ? profile.likes : []
+  };
+}
+function markProfileApiUnavailable() {
+  profileApiAvailable = false;
+  profileApiChecked = true;
+  if (!profileOfflineNoticeShown) {
+    toast('Profile service unavailable. Using local demo profiles; changes will not persist.');
+    profileOfflineNoticeShown = true;
+  }
+}
+async function loadProfiles() {
+  if (profileApiChecked && !profileApiAvailable) return;
+  try {
+    const result = await apiRequest('/api/profiles');
+    if (!result || !Array.isArray(result.profiles)) throw new Error('The profile service returned an invalid profile list.');
+    profiles = result.profiles.map(normalizeProfile);
+    profileApiAvailable = true;
+    profileApiChecked = true;
+    profileOfflineNoticeShown = false;
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+    markProfileApiUnavailable();
+  }
+}
+function localProfileId() { return `p${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
+function storeProfile(profile) {
+  const saved = normalizeProfile(profile);
+  const index = profiles.findIndex(p => p.id === saved.id);
+  if (index < 0) profiles.push(saved);
+  else Object.assign(profiles[index], saved);
+  return index < 0 ? saved : profiles[index];
+}
+async function loadProfile(profileId) {
+  if (!profileApiAvailable) return profiles.find(p => p.id === profileId);
+  try {
+    return storeProfile(await apiRequest(`/api/profiles/${encodeURIComponent(profileId)}`));
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+    markProfileApiUnavailable();
+    return profiles.find(p => p.id === profileId);
+  }
+}
+async function createProfile(profile) {
+  if (!profileApiAvailable) return storeProfile({ ...profile, id:profile.id || localProfileId() });
+  try {
+    return storeProfile(await apiRequest('/api/profiles', { method:'POST', payload:profile }));
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+    markProfileApiUnavailable();
+    return storeProfile({ ...profile, id:profile.id || localProfileId() });
+  }
+}
+async function updateProfile(profile) {
+  if (!profileApiAvailable) return storeProfile(profile);
+  const { id, ...payload } = profile;
+  try {
+    return storeProfile(await apiRequest(`/api/profiles/${encodeURIComponent(id)}`, { method:'PUT', payload }));
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+    markProfileApiUnavailable();
+    return storeProfile(profile);
+  }
+}
+function getSelectedProfileId() {
+  try { return localStorage.getItem('nibble-active-profile-id'); }
+  catch { return null; }
+}
+function persistSelectedProfile(profileId) {
+  try { localStorage.setItem('nibble-active-profile-id', profileId); }
+  catch { toast('Could not save the selected profile in this browser.'); }
+}
 
 /* ---------- matching logic ---------- */
 function learn(term, section) {
@@ -907,41 +1014,80 @@ async function handleIntro(text, skipped) {
   setComposer('locked');
   userSay(skipped ? 'Skip for now' : text);
   await botThinking(650);
-  showProfilePicker(skipped ? { allergens:[], dislikes:[], likes:[] } : parseFreeText(text));
+  await showProfilePicker(skipped ? { allergens:[], dislikes:[], likes:[] } : parseFreeText(text));
 }
 
 function chipGroup(label, items, kind) {
   return el('div', { class:'pgroup' }, el('span', { class:'pgroup-label', text:label }),
     items.length ? items.map(t => el('span', { class:`chip static chip-${kind}`, text:t })) : el('span', { class:'muted small', text:'None' }));
 }
-function showProfilePicker(parsed) {
+async function showProfilePicker(parsed) {
+  try {
+    await loadProfiles();
+  } catch (error) {
+    botSay(`Couldn't load profiles: ${error.message}`,
+      el('button', { type:'button', class:'btn', onclick:() => showProfilePicker(parsed) }, 'Try again'));
+    return;
+  }
   const scored = profiles.map(p => ({ p, s:profileScore(p, parsed) })).sort((a, b) => b.s - a.s);
   const sug = scored[0] && scored[0].s > 0 ? scored[0].p : null;
   const select = el('select', { class:'select', id:'profile-select', 'aria-label':'Saved profiles' });
   const preview = el('div', { class:'preview' });
-  const fillSelect = selId => select.replaceChildren(...profiles.map(p => el('option', { value:p.id, selected:p.id === selId }, p.name + (sug && p.id === sug.id ? ' (suggested)' : ''))));
+  const fillSelect = selId => select.replaceChildren(...(profiles.length
+    ? profiles.map(p => el('option', { value:p.id, selected:p.id === selId }, p.name + (sug && p.id === sug.id ? ' (suggested)' : '')))
+    : [el('option', { value:'', selected:true }, 'No saved profiles')]));
   const current = () => profiles.find(p => p.id === select.value);
-  const renderPreview = () => { const p = current(); preview.replaceChildren(chipGroup('Allergies', p.allergens, 'allergen'), chipGroup('Dislikes', p.dislikes, 'dislike'), chipGroup('Likes', p.likes, 'like')); };
-  fillSelect(sug ? sug.id : profiles[0].id);
-  renderPreview();
+  const renderPreview = () => {
+    const p = current();
+    preview.replaceChildren(...(p
+      ? [chipGroup('Allergies', p.allergens, 'allergen'), chipGroup('Dislikes', p.dislikes, 'dislike'), chipGroup('Likes', p.likes, 'like')]
+      : [el('p', { class:'muted small', text:'Create a profile to save allergies and preferences.' })]));
+    use.disabled = edit.disabled = !p;
+  };
+  const preferredId = sug?.id || (profiles.some(p => p.id === getSelectedProfileId()) ? getSelectedProfileId() : profiles[0]?.id);
   select.addEventListener('change', renderPreview);
 
   const detected = [...parsed.allergens.map(t => [t, 'allergen']), ...parsed.dislikes.map(t => [t, 'dislike']), ...parsed.likes.map(t => [t, 'like'])];
   const panel = el('div', { class:'panel' });
-  const use = el('button', { type:'button', class:`btn${sug ? ' primary' : ''}`, onclick:() => { const p = current(); lockPanel(panel); chooseProfile(p); } }, icon('user', 16), 'Use this profile');
-  const edit = el('button', { type:'button', class:'btn', onclick:() => openEditor(current(), null, () => { fillSelect(select.value); renderPreview(); }) }, icon('pencil', 16), 'Edit');
-  const create = el('button', { type:'button', class:`btn${sug ? '' : ' primary'}`, onclick:() => openEditor(null, parsed, p => { fillSelect(p.id); renderPreview(); lockPanel(panel); chooseProfile(p); }) }, icon('plus', 16), 'New profile');
+  const use = el('button', { type:'button', class:`btn${sug ? ' primary' : ''}`, onclick:async() => {
+    const p = current();
+    if (!p) return;
+    lockPanel(panel);
+    await chooseProfile(p);
+  } }, icon('user', 16), 'Use this profile');
+  const edit = el('button', { type:'button', class:'btn', onclick:async() => {
+    const selected = current();
+    if (!selected) return;
+    try {
+      const profile = await loadProfile(selected.id);
+      if (!profile) throw new Error('That profile is no longer available.');
+      openEditor(profile, null, updateProfile, saved => { fillSelect(saved.id); renderPreview(); });
+    } catch (error) {
+      toast(`Couldn't load profile: ${error.message}`);
+    }
+  } }, icon('pencil', 16), 'Edit');
+  const create = el('button', { type:'button', class:`btn${sug ? '' : ' primary'}`, onclick:() => openEditor(null, parsed, createProfile, async profile => {
+    fillSelect(profile.id);
+    renderPreview();
+    lockPanel(panel);
+    await chooseProfile(profile);
+  }) }, icon('plus', 16), 'New profile');
+  fillSelect(preferredId || '');
+  renderPreview();
+  if (detected.length) panel.append(el('div', { class:'detected' }, el('span', { class:'muted', text:'From your answer:' }), detected.map(([t, k]) => el('span', { class:`chip static chip-${k}`, text:t }))));
   panel.append(
-    detected.length ? el('div', { class:'detected' }, el('span', { class:'muted', text:'From your answer:' }), detected.map(([t, k]) => el('span', { class:`chip static chip-${k}`, text:t }))) : null,
     el('div', { class:'field' }, el('label', { class:'field-label', for:'profile-select', text:'Saved profiles' }), select),
     preview,
     el('div', { class:'row' }, sug ? [use, edit, create] : [create, use, edit])
   );
-  botSay(sug ? `That sounds like ${sug.name}'s profile. Use it, or create a new one.` : 'None of the saved profiles match that. Create a new one, or pick an existing profile.', panel);
+  botSay(sug ? `That sounds like ${sug.name}'s profile. Use it, or create a new one.` : profiles.length
+    ? 'None of the saved profiles match that. Create a new one, or pick an existing profile.'
+    : 'No saved profiles yet. Create one to continue.', panel);
 }
 
 async function chooseProfile(p) {
   activeProfile = p;
+  persistSelectedProfile(p.id);
   userSay(`Use ${p.name}'s profile`);
   await botThinking(450);
   showRequestForm();
@@ -1014,21 +1160,33 @@ function chipField({ label, hint, arr, section, kind }) {
 }
 
 /* ---------- profile editor ---------- */
-function openEditor(profile, prefill, onSave) {
+function openEditor(profile, prefill, onSave, onSaved) {
   const draft = profile
     ? { ...profile, likes:[...profile.likes], dislikes:[...profile.dislikes], allergens:[...profile.allergens] }
-    : { id:'p' + Date.now(), name:'', likes:[...(prefill?.likes || [])], dislikes:[...(prefill?.dislikes || [])], allergens:[...(prefill?.allergens || [])] };
+    : { name:'', likes:[...(prefill?.likes || [])], dislikes:[...(prefill?.dislikes || [])], allergens:[...(prefill?.allergens || [])] };
   const dlg = $('#editor');
   const name = el('input', { class:'input', id:'pname', type:'text', placeholder:'Who is this profile for?', autocomplete:'off' });
   name.value = draft.name;
   const err = el('p', { class:'error', role:'alert' });
-  const save = el('button', { type:'button', class:'btn primary', onclick:() => {
+  const save = el('button', { type:'button', class:'btn primary', onclick:async() => {
     draft.name = name.value.trim();
     if (!draft.name) { err.textContent = 'Add a name so you can find this profile later.'; name.focus(); return; }
-    if (profile) Object.assign(profile, draft); else profiles.push(draft);
+    save.disabled = true;
+    let saved;
+    try {
+      saved = await onSave(draft);
+    } catch (error) {
+      err.textContent = error.message || 'Could not save this profile.';
+      save.disabled = false;
+      return;
+    }
     dlg.close();
     toast(profile ? `${draft.name}'s profile saved` : `Profile created for ${draft.name}`);
-    onSave && onSave(profile || draft);
+    try {
+      await onSaved?.(saved);
+    } catch (error) {
+      toast(`Profile saved, but the next step failed: ${error.message}`);
+    }
   } }, profile ? 'Save profile' : 'Create profile');
   dlg.replaceChildren(el('div', { class:'dlg' },
     el('div', { class:'dlg-head' }, el('h2', { text: profile ? `Edit ${profile.name}'s profile` : 'New profile' }),
@@ -1047,6 +1205,7 @@ function openEditor(profile, prefill, onSave) {
 /* ---------- recipes in chat ---------- */
 async function generate(isReroll) {
   setComposer('locked');
+  // TODO: Send activeProfile with recipe constraints when the recipe API is implemented.
   const res = pickRecipe(activeProfile, request, shown);
   if (!res.best) {
     await botThinking(500);
@@ -1172,6 +1331,7 @@ function renderRecipeCard(t, idx, ctx) {
 }
 
 async function doChange(t, baseIdx, fn, ctx) {
+  // TODO: Send the active profile with swap/refine requests when those API routes are implemented.
   const p = getProfile(t);
   const res = fn(t.versions[baseIdx], p);
   if (res.noop) { ctx === 'chat' ? botSay(res.noop) : toast(res.noop); return; }

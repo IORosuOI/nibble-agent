@@ -1,4 +1,5 @@
-"""Pooled relevance labels for experiments R1, R3 and R4 (docs/MILESTONE2.md section 3.4; guide: docs/retrieval-labels.md).
+"""Pooled relevance labels for experiments R1, R3 and R4 (docs/MILESTONE2.md section 3.4).
+Grading guide: rag/docs/retrieval-labels.md.
 
     python -m rag.labelling sample     # draw the labelling sample from golden set v2 -> results/rag/sample.json
     python -m rag.labelling file       # after the runs: the recipes to grade -> results/rag/labels/to_label.csv

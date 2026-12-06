@@ -143,9 +143,9 @@ python -m rag.score                 # after grading -> nDCG@5, Precision@5, boot
   query and is counted. Profile allergens are hard filters whatever the model writes.
 - The model's answers are cached in `results/rag/r4/llm.jsonl` with their time (`slm_ms`), so retrieval can be rerun
   without calling the model. The summary reports the model call next to retrieval latency.
-- Grading instructions for the labels are in `docs/retrieval-labels.md`. The scorer applies the rule from section 3.4:
-  a setup replaces the baseline only with 0 leaks, nDCG@5 at least 0.02 higher, a 95% interval above zero and p95
-  retrieval latency within 1 s.
+- Grading instructions for the labels are in [docs/retrieval-labels.md](docs/retrieval-labels.md). The scorer
+  applies the rule from section 3.4: a setup replaces the baseline only with 0 leaks, nDCG@5 at least 0.02 higher, a
+  95% interval above zero and p95 retrieval latency within 1 s.
 
 **The `search_recipes` tool** (what the MCP server exposes; the logic is in `tool.py`):
 
@@ -207,3 +207,5 @@ python -m unittest discover -s tests -t . -v
 ## Reports
 
 - [Week 7: recipe index in Qdrant](docs/week7-rag-index.md): setup, data, allergen filter results, open issues.
+- [Grading retrieved recipes](docs/retrieval-labels.md): how to grade the pooled top 5 of R1, R3 and R4, and how to
+  score them.

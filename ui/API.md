@@ -589,7 +589,7 @@ Example response:
 
 `DELETE /api/saved-recipes/{saved_recipe_id}`
 
-The UI triggers this when the user toggles **Saved** off on a recipe card, removing the item from the saved list.
+The UI triggers this when the user toggles **Saved** off on a recipe card, removing the item from the saved list. When toggled on, it uses `POST /api/saved-recipes` above and the server sets `saved_at`.
 
 Example request: no request body.
 
@@ -601,3 +601,44 @@ Example response:
   "deleted": true
 }
 ```
+
+## Recipe Thread
+
+### Change servings
+
+`PATCH /api/recipe-threads/{thread_id}`
+
+The UI triggers this when the user increases or decreases servings on a recipe card, in chat or in saved-recipe detail. `thread_id` is the recipe thread's `id` (also used as `saved_recipe_id` for a saved thread). This updates the thread's current serving count without generating a new recipe version. The UI permits integer values from 1 through 12 and recalculates displayed ingredient quantities and nutrition from the existing recipe; reject values outside that range with `400 Bad Request`.
+
+Example request:
+
+```json
+{
+  "servings": 3
+}
+```
+
+Example response:
+
+```json
+{
+  "id": "t1",
+  "servings": 3
+}
+```
+
+## UI Interaction Coverage
+
+The following maps the UI's user-facing actions to their backend contract. The current prototype is browser-only and does not issue these HTTP requests; the endpoint contracts above describe the backend integration.
+
+| UI action | Backend contract |
+|---|---|
+| Load saved profiles / retrieve a profile | `GET /api/profiles`, `GET /api/profiles/{profile_id}` |
+| Create, edit, or choose a profile | `POST /api/profiles`, `PUT /api/profiles/{profile_id}`, `PUT /api/profiles/active` |
+| Submit a recipe request / ask for another recipe | `POST /api/recipe`, `POST /api/recipe/reroll` |
+| Swap an ingredient / use a refine chip or supported refinement text | `POST /api/recipe/swap`, `POST /api/recipe/refine` |
+| Change servings on a recipe card | `PATCH /api/recipe-threads/{thread_id}` |
+| Save or unsave a recipe; open Saved; open a saved item | `POST /api/saved-recipes`, `DELETE /api/saved-recipes/{saved_recipe_id}`, `GET /api/saved-recipes`, `GET /api/saved-recipes/{saved_recipe_id}` |
+| Switch between versions of an already-loaded saved recipe | Client-side selection; the detail response includes all versions |
+| Navigate Chat/Saved or back to chat, start a new chat, reopen/change a request, preview profile choices, expand/collapse cards, select ingredient checkboxes, edit form chips, fill example answers/requests, dismiss the banner, or close/cancel the profile editor | Client-side interaction; no separate backend call |
+| Click the displayed recipe source | No backend call in the prototype; the link currently displays an informational toast instead of opening a source |

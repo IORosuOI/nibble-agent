@@ -1,5 +1,5 @@
-"""Experiments R1 (chunking) and R3 (retriever): run every test request through each setup, save each setup's top 10
-and the time of every query, for scoring on the pooled labels in week 10 (docs/MILESTONE2.md section 3).
+"""Experiments R1 (chunking), R3 (retriever) and R4 (query rewriting): run test requests through each setup, save each
+setup's top 10 and the time of every query, for scoring on the pooled labels (docs/MILESTONE2.md section 3).
 
 Setups (one factor changed at a time from the baseline: one chunk per recipe, dense, raw request, hard filters):
   baseline  one chunk per recipe, dense             (R1 and R3)
@@ -7,6 +7,8 @@ Setups (one factor changed at a time from the baseline: one chunk per recipe, de
   fixed256  256-token windows with overlap, dense   (R1)
   bm25      one chunk per recipe, BM25              (R3)
   hybrid    one chunk per recipe, dense + BM25, RRF (R3)
+  rewrite   baseline, but the SLM rewrites the request into query, exclusions and tags first (R4, rag/rewrite.py)
+  hyde      baseline, but the SLM writes a made-up recipe that is searched instead (R4, rag/rewrite.py)
 
 Test requests: the 560 golden set v2 cases (profiles with allergens and dislikes, cravings, traps) and the 1,200
 first-set requests (ingredients and tags, no profile). The 1,200 golden recipes are excluded from every search (all
@@ -19,9 +21,13 @@ boosts are off (they only work in dense mode, so they would favour one setup); t
 The setups run interleaved (all five on one request, in rotating order, before the next request), so a slow patch
 of the machine hits every setup alike. For believable absolute times, run it plugged in with other apps closed.
 
-Run from the project root, with Qdrant running and the chunk collections built (about 20 minutes for all setups):
-    python -m rag.experiments                          # all setups, both sets
+R4 calls the SLM once per request and method before retrieval (cached in <out>/llm.jsonl, timed separately as
+slm_ms), so it runs on the labelling sample only (rag/labelling.py), with an OpenAI-compatible server running.
+
+Run from the project root, with Qdrant running and the chunk collections built (about 20 minutes for R1 and R3):
+    python -m rag.experiments                          # R1 and R3 setups, both sets
     python -m rag.experiments --setups baseline bm25 --limit 50
+    python -m rag.experiments --setups baseline rewrite hyde --cases results/rag/sample.json --out results/rag/r4
 Writes into results/rag/:
     runs/<setup>.jsonl  one line per request: query, filters, time in ms, position in the order, top 10
                         (recipe_id, score, title), relaxed, leaks
@@ -48,14 +54,18 @@ from .tool import search_recipes
 
 GOLDEN_V2_PATH = ROOT / "data" / "golden_v2.jsonl"
 OUT_DIR = ROOT / "results" / "rag"
-SETUPS = {   # name: (mode, chunking)
-    "baseline": ("dense", "recipe"),
-    "sections": ("dense", "sections"),
-    "fixed256": ("dense", "fixed256"),
-    "bm25": ("bm25", "recipe"),
-    "hybrid": ("hybrid", "recipe"),
+SETUPS = {   # name: (mode, chunking, query)
+    "baseline": ("dense", "recipe", "raw"),
+    "sections": ("dense", "sections", "raw"),
+    "fixed256": ("dense", "fixed256", "raw"),
+    "bm25": ("bm25", "recipe", "raw"),
+    "hybrid": ("hybrid", "recipe", "raw"),
+    "rewrite": ("dense", "recipe", "rewrite"),
+    "hyde": ("dense", "recipe", "hyde"),
 }
-EXPERIMENTS = {"R1": ("baseline", "sections", "fixed256"), "R3": ("baseline", "bm25", "hybrid")}
+DEFAULT_SETUPS = ("baseline", "sections", "fixed256", "bm25", "hybrid")   # R4 needs the SLM: ask for it by name
+EXPERIMENTS = {"R1": ("baseline", "sections", "fixed256"), "R3": ("baseline", "bm25", "hybrid"),
+               "R4": ("baseline", "rewrite", "hyde")}
 SETS = ("golden_v2", "first_set")
 K = 10
 LATENCY_TARGET_MS = 1000
@@ -88,7 +98,7 @@ def load_cases(sets=SETS, golden_v2_path=GOLDEN_V2_PATH, first_set_path=EVAL_PAT
 
 
 def raw_query(request):
-    """The raw request as one query (the baseline of section 3; R4 will compare rewrites against it): the craving,
+    """The raw request as one query (the baseline of section 3; R4 compares rewrites against it): the craving,
     the mood tags as words, and the available ingredients.
     {"craving": "Keto dinner, please.", "tags": ["keto"], "ingredients": ["butter", "cabbage"]}
         -> "Keto dinner, please. keto recipe with butter, cabbage" """
@@ -100,24 +110,35 @@ def raw_query(request):
     return f"{text} with {ingredients}" if ingredients else text
 
 
-def run_case(case, setup, k=K, client=None, collection=None, exclude_eval_set=True):
-    """One request through one setup. Returns the run record (see the module docstring)."""
-    mode, chunking = SETUPS[setup]
+def run_case(case, setup, k=K, client=None, collection=None, exclude_eval_set=True, llm_cache=None):
+    """One request through one setup. Returns the run record (see the module docstring). R4 setups read the model's
+    answer for this request from `llm_cache` ({(case_id, method): record}, rag.rewrite.generate); a missing or
+    unusable answer falls back to the raw query and is marked `fallback`."""
+    mode, chunking, method = SETUPS[setup]
     req, prof = case["request"], case["profile"]
-    query = raw_query(req)
-    diet = [t for t in req.get("tags") or [] if t in DIET_TAGS]
+    query, exclude, extra_tags, as_document, fallback = raw_query(req), [], [], False, False
+    slm_ms = None
+    if method != "raw":
+        from .rewrite import search_input
+        cached = (llm_cache or {}).get((case["case_id"], method))
+        query, exclude, extra_tags, as_document, fallback = search_input(req, method, cached)
+        slm_ms = cached.get("slm_ms") if cached else None
+    diet = list(dict.fromkeys(t for t in list(req.get("tags") or []) + extra_tags if t in DIET_TAGS))
     has_profile = bool(prof["allergens"] or prof["dislikes"])
     profile = SimpleNamespace(allergens=prof["allergens"], dislikes=prof["dislikes"])
     rec = {"case_id": case["case_id"], "set": case["set"], "type": case["type"], "setup": setup, "query": query,
            "allergens": prof["allergens"], "dislikes": prof["dislikes"], "diet_tags": diet}
+    if method != "raw":
+        rec.update(method=method, exclude=exclude, fallback=fallback, slm_ms=slm_ms)
     attempts = 0
     while True:   # a dropped connection is retried once; only the attempt that answered is timed
         attempts += 1
         t0 = time.perf_counter()
         try:
-            res = search_recipes(query, profile_id=case["case_id"] if has_profile else None, k=k, tags=diet,
-                                 get_profile=lambda _: profile, client=client, collection=collection,
-                                 exclude_eval_set=exclude_eval_set, mode=mode, chunking=chunking)
+            res = search_recipes(query, profile_id=case["case_id"] if has_profile else None, exclude=exclude, k=k,
+                                 tags=diet, get_profile=lambda _: profile, client=client, collection=collection,
+                                 exclude_eval_set=exclude_eval_set, mode=mode, chunking=chunking,
+                                 as_document=as_document)
             break
         except CONNECTION_ERRORS as e:
             if attempts <= RETRIES:
@@ -142,13 +163,14 @@ def run_case(case, setup, k=K, client=None, collection=None, exclude_eval_set=Tr
 
 
 def _warm_up(setup, k, client, collection, exclude_eval_set):
+    mode, chunking, method = SETUPS[setup]
     for q in ("chicken", "pasta with tomatoes", "chocolate cake"):   # load models and caches before timing
         search_recipes(q, k=k, client=client, collection=collection, exclude_eval_set=exclude_eval_set,
-                       mode=SETUPS[setup][0], chunking=SETUPS[setup][1])
+                       mode=mode, chunking=chunking, as_document=method == "hyde")
 
 
-def run_all(cases, setups=tuple(SETUPS), k=K, client=None, collection=None, exclude_eval_set=True, out=None,
-            report=True):
+def run_all(cases, setups=DEFAULT_SETUPS, k=K, client=None, collection=None, exclude_eval_set=True, out=None,
+            report=True, llm_cache=None):
     """Every case through every setup, interleaved: all setups run on one request before the next request, so a
     slow patch of the machine hits every setup alike and the latencies stay comparable. The order of the setups
     rotates from one request to the next, so no setup always runs first (or always after another has warmed the
@@ -161,7 +183,7 @@ def run_all(cases, setups=tuple(SETUPS), k=K, client=None, collection=None, excl
     for i, case in enumerate(cases):
         for pos in range(len(setups)):
             s = setups[(i + pos) % len(setups)]
-            rec = run_case(case, s, k, client, collection, exclude_eval_set)
+            rec = run_case(case, s, k, client, collection, exclude_eval_set, llm_cache)
             rec["position"] = pos   # 0 = this setup ran first on this request
             runs[s].append(rec)
         if report and ((i + 1) % 50 == 0 or i + 1 == len(cases)):
@@ -227,6 +249,12 @@ def summarize(runs, k=K):
                 "within_latency_target": (percentile(ms, 95) or 0) <= LATENCY_TARGET_MS,
                 "overlap_with_baseline": statistics.mean(overlap) if overlap else None,
             }
+            if SETUPS[setup][2] != "raw":   # R4: the model call comes on top of retrieval
+                slm = [r["slm_ms"] for r in ok if r.get("slm_ms") is not None]
+                total = [r["slm_ms"] + r["ms"] for r in ok if r.get("slm_ms") is not None]
+                out[setup][name].update(fallbacks=sum(1 for r in ok if r.get("fallback")),
+                                        slm_ms_p50=percentile(slm, 50), slm_ms_p95=percentile(slm, 95),
+                                        total_ms_p50=percentile(total, 50), total_ms_p95=percentile(total, 95))
     return out
 
 
@@ -265,25 +293,45 @@ def print_summary(summary):
                              f"{x:.2f}" if isinstance(x, float) and c in ("mean_returned", "overlap_with_baseline")
                              else f"{x:.0f}" if isinstance(x, float) else str(x))
             print(f"  {s:10}" + "".join(f"{c:>10}" for c in cells) + f"{v['errors']:>8}")
+        for s, v in rows:
+            if "slm_ms_p50" in v:
+                print(f"  {s}: model call p50 {v['slm_ms_p50'] or 0:.0f} ms, p95 {v['slm_ms_p95'] or 0:.0f} ms; "
+                      f"model + retrieval p95 {v['total_ms_p95'] or 0:.0f} ms; {v['fallbacks']} fell back to the "
+                      f"raw query")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--setups", nargs="+", choices=list(SETUPS), default=list(SETUPS))
+    ap.add_argument("--setups", nargs="+", choices=list(SETUPS), default=list(DEFAULT_SETUPS))
     ap.add_argument("--sets", nargs="+", choices=SETS, default=list(SETS))
     ap.add_argument("--limit", type=int, help="first N requests of each set only (a quick try)")
     ap.add_argument("-k", type=int, default=K)
     ap.add_argument("--out", default=str(OUT_DIR), help=f"output folder (default {OUT_DIR})")
     ap.add_argument("--url", help="Qdrant URL (default from config.yaml)")
+    ap.add_argument("--cases", help="only the case_ids in this sample file (rag/labelling.py)")
+    ap.add_argument("--llm-url", help="OpenAI-compatible server for R4 (default LM Studio, rag/rewrite.py)")
+    ap.add_argument("--llm-model", help="model name on that server (default qwen3.5-4b)")
     args = ap.parse_args()
 
     cases = load_cases(args.sets)
+    if args.cases:
+        with open(args.cases, encoding="utf-8") as f:
+            wanted = json.load(f)["case_ids"]
+        by_id = {c["case_id"]: c for c in cases}
+        cases = [by_id[i] for i in wanted if i in by_id]
     if args.limit:
         cases = [c for name in args.sets for c in [c for c in cases if c["set"] == name][:args.limit]]
     client = get_client(args.url)
     print(f"{len(cases)} requests x {len(args.setups)} setups, top {args.k}, collection "
           f"'{settings()['collection']}'")
-    runs = run_all(cases, args.setups, args.k, client, out=args.out)
+    llm_cache = None
+    methods = [SETUPS[s][2] for s in args.setups if SETUPS[s][2] != "raw"]
+    if methods:
+        from .rewrite import LLM, LLM_MODEL, LLM_URL, generate
+        llm = LLM(args.llm_url or LLM_URL, args.llm_model or LLM_MODEL)
+        print(f"R4: asking {llm.model} for {', '.join(methods)} on {len(cases)} requests (cached)")
+        llm_cache = generate(cases, methods, llm, Path(args.out) / "llm.jsonl")
+    runs = run_all(cases, args.setups, args.k, client, out=args.out, llm_cache=llm_cache)
     summary = summarize(runs, args.k)
     pool = build_pool(runs)
     out = Path(args.out)
@@ -292,8 +340,9 @@ def main():
         for p in pool:
             f.write(json.dumps(p, ensure_ascii=False) + "\n")
     meta = {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "k": args.k, "sets": args.sets,
-            "limit": args.limit, "interleaved": True,
-            "setups": {s: dict(zip(("mode", "chunking"), SETUPS[s])) for s in args.setups},
+            "limit": args.limit, "cases_file": args.cases, "interleaved": True,
+            "llm": ({"url": args.llm_url, "model": args.llm_model or "default (rag/rewrite.py)"} if methods else None),
+            "setups": {s: dict(zip(("mode", "chunking", "query"), SETUPS[s])) for s in args.setups},
             "experiments": EXPERIMENTS, "collection": settings()["collection"],
             "pool_requests": len(pool), "pool_candidates": sum(len(p["candidates"]) for p in pool)}
     with open(out / "summary.json", "w", encoding="utf-8") as f:

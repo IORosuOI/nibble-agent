@@ -179,8 +179,10 @@ def build_filter(exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=F
     return models.Filter(must=must or None, must_not=must_not or None)
 
 
-def _dense_query(query):
-    return next(iter(get_model().embed([QUERY_PREFIX + query]))).tolist()
+def _dense_query(query, as_document=False):
+    """The query's dense vector. as_document=True embeds it like an indexed recipe, without the query prefix (HyDE,
+    experiment R4: the "query" is then a made-up recipe)."""
+    return next(iter(get_model().embed([query if as_document else QUERY_PREFIX + query]))).tolist()
 
 
 def _sparse_query(query):
@@ -192,8 +194,11 @@ def _sparse_query(query):
 
 
 def search(query, k=5, exclude_allergens=(), exclude_recipe_ids=(), exclude_eval_set=False, dislikes=(),
-           tags=(), mode="dense", chunking="recipe", client=None, collection=None):
+           tags=(), mode="dense", chunking="recipe", client=None, collection=None, as_document=False):
     """Top-k recipes for a free-text query. Returns dicts: score plus the stored recipe payload.
+
+    as_document (HyDE, experiment R4): the query is a made-up recipe, embedded like the indexed recipes (no query
+    prefix). Dense search only.
 
     mode (experiment R3): "dense" (cosine on the full recipe text), "bm25" (keywords in the title and ingredient
     names) or "hybrid" (the best HYBRID_POOL of each, fused by rank with RRF). Every mode applies the same filters.
@@ -212,6 +217,8 @@ def search(query, k=5, exclude_allergens=(), exclude_recipe_ids=(), exclude_eval
     if boost and mode != "dense":
         raise ValueError(f"tag boosts ({', '.join(boost)}) are tuned for dense scores; in {mode} mode put mood "
                          f"words in the query instead")
+    if as_document and (mode != "dense" or chunking != "recipe"):
+        raise ValueError("as_document (HyDE) is for dense search on the main collection only")
     flt = build_filter(exclude_allergens, exclude_recipe_ids, exclude_eval_set, dislikes, diet)
     if chunking != "recipe":
         from .chunking import collection_name, search_chunks
@@ -233,10 +240,10 @@ def search(query, k=5, exclude_allergens=(), exclude_recipe_ids=(), exclude_eval
                       models.Prefetch(query=sparse, using=SPARSE, filter=flt, limit=pool)],
             query=models.FusionQuery(fusion=models.Fusion.RRF))
     elif not boost:   # dense, or hybrid with no keyword in the query (dense alone is then the fused ranking)
-        res = client.query_points(collection_name=collection, query=_dense_query(query), using=DENSE, limit=k,
-                                  with_payload=True, query_filter=flt)
+        res = client.query_points(collection_name=collection, query=_dense_query(query, as_document), using=DENSE,
+                                  limit=k, with_payload=True, query_filter=flt)
     else:
-        vector = _dense_query(query)
+        vector = _dense_query(query, as_document)
         bonus = [models.MultExpression(mult=[TAG_BOOST, models.FieldCondition(key="tags",
                                                                               match=models.MatchValue(value=t))])
                  for t in boost]

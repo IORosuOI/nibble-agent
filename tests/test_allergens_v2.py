@@ -1,5 +1,6 @@
 import unittest
 
+from recipe_eval.allergens import allergens_in_line
 from safety.allergens import check_allergens
 
 
@@ -55,6 +56,23 @@ class TestCheckAllergens(unittest.TestCase):
         )
         self.assertEqual(status, "BLOCK")
         self.assertEqual(flagged, ["2 tbsp soy sauce", "1 tbsp pesto"])
+
+    def test_added_egg_and_milk_terms_match_singular_plural_and_case(self) -> None:
+        cases = {
+            "1 yolk": {"egg"},
+            "2 yolks": {"egg"},
+            "1 egg yolk": {"egg"},
+            "2 egg yolks": {"egg"},
+            "1 tbsp ranch dressing": {"egg"},
+            "2 tbsp RANCH DRESSINGS": {"egg"},
+            "1 oz Irish cream": {"milk"},
+            "2 oz IRISH CREAMS": {"milk"},
+            "1 oz Baileys": {"milk"},
+            "1 oz BAILEYS": {"milk"},
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(allergens_in_line(line), expected)
 
     def test_block_shellfish_expands_crustaceans_and_molluscs(self) -> None:
         status, flagged = check_allergens(

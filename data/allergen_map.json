@@ -84,6 +84,9 @@
     "mayonnaise": [
       "egg"
     ],
+    "ranch dressing": [
+      "egg"
+    ],
     "mayo": [
       "egg"
     ],
@@ -287,6 +290,12 @@
     "dulce de leche": [
       "milk"
     ],
+    "irish cream": [
+      "milk"
+    ],
+    "baileys": [
+      "milk"
+    ],
     "milk chocolate": [
       "milk"
     ],
@@ -419,6 +428,7 @@
       "egg",
       "egg white",
       "egg yolk",
+      "yolk",
       "egg powder",
       "dried egg",
       "liquid egg",

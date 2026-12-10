@@ -62,6 +62,8 @@ def _adapt_messages(request, profile, recipe):
     source = {"title": recipe.title, "servings": recipe.servings, "ingredients": recipe.ingredients,
               "steps": recipe.steps}
     user = [request_text(request)]
+    if request.get("servings"):
+        user.append(f"Servings: {request['servings']}")
     if profile.get("allergens"):
         user.append("Allergic to: " + ", ".join(profile["allergens"]))
     if profile.get("dislikes"):

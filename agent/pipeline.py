@@ -12,7 +12,7 @@ run() returns:
     {"status": "recipe" | "refusal",
      "recipe": {"title", "servings", "ingredients", "steps"} or None,
      "source_recipe_id": the retrieved recipe it was adapted from, or None,
-     "warnings": [{"source", "rule", "item"}],      shown to the user as badges
+     "warnings": [{"source", "rule", "item", "message"}],   message is shown to the user
      "reason": why there is no recipe, or None,
      "attempts": number of recipes tried,
      "seconds": total time,
@@ -41,6 +41,16 @@ SAFETY_DIR = Path(__file__).resolve().parent.parent / "safety"
 _validator = None   # check_safety's rule files, loaded once with absolute paths (its defaults depend on the cwd)
 
 
+def _cooking_temps():
+    """rule id -> (short English name, minimum core temperature in °C) from safety/cooking_rules.json."""
+    rules = json.loads((SAFETY_DIR / "cooking_rules.json").read_text(encoding="utf-8"))["cooking_rules"]
+    return {r["id"]: (r["category_en"].split(" (")[0].split(" - ")[0].lower(),
+                      r["strictest_conservative_rule"].get("min_temp_c")) for r in rules}
+
+
+COOKING_TEMPS = _cooking_temps()
+
+
 def check_safety(recipe):
     global _validator
     if _validator is None:
@@ -55,6 +65,7 @@ ADAPT_PROMPT = """You adapt a real recipe to a user's request. Answer with one J
 - Never add an ingredient the user is allergic to or dislikes.
 - Every ingredient a step uses must be in "ingredients"; remove steps and garnishes you have no ingredient for.
 - Each list item is one plain ingredient or one step: no notes, options or substitutions in brackets.
+- If the request gives servings, set "servings" to that number and scale every amount to match.
 - Never include a "refusal" key; the recipe is already known to be safe to adapt."""
 
 
@@ -80,19 +91,25 @@ def _adapt_messages(request, profile, recipe):
 
 def _checks(recipe, profile):
     """(ok, warnings, reason). Allergens: BLOCK or UNKNOWN rejects (section 6: unknown counts as unsafe).
-    Food safety: BLOCK rejects; WARN and UNKNOWN findings become warnings until check_safety is a reliable gate (#48)."""
+    Food safety: BLOCK rejects; cooking-temperature findings become warnings with an English message. Unlisted
+    ingredients (allowlist_guardrail) are not shown: almost every recipe has some until check_safety improves (#48)."""
     warnings = []
     status, items = check_allergens(recipe["ingredients"], profile.get("allergens") or [], steps=recipe["steps"])
     if status in ("BLOCK", "UNKNOWN") and profile.get("allergens"):
         return False, warnings, f"allergen check {status}: {', '.join(map(str, items)) or 'unreadable ingredients'}"
     if status == "WARN":
-        warnings += [{"source": "allergens", "rule": "may_contain", "item": str(i)} for i in items]
+        warnings += [{"source": "allergens", "rule": "may_contain", "item": str(i),
+                      "message": f"May contain traces of {i}."} for i in items]
     report = check_safety({"title": recipe["title"], "ingredients": recipe["ingredients"], "steps": recipe["steps"]})
     if report["status"] == "BLOCK":
         blocked = [f["item_matched"] for f in report["findings"] if f["decision"] == "BLOCK"]
         return False, warnings, f"food safety check BLOCK: {', '.join(blocked)}"
-    warnings += [{"source": "safety", "rule": f["rule_id"], "item": f["item_matched"]}
-                 for f in report["findings"] if f["decision"] in ("WARN", "UNKNOWN") and f["category"] != "summary"]
+    for f in report["findings"]:
+        if f["decision"] in ("WARN", "UNKNOWN") and f["category"] == "thermal_processing" and f["rule_id"] in COOKING_TEMPS:
+            name, temp = COOKING_TEMPS[f["rule_id"]]
+            if temp:
+                warnings.append({"source": "safety", "rule": f["rule_id"], "item": name,
+                                 "message": f"Cook the {name} to at least {temp:g} °C in the thickest part."})
     return True, warnings, None
 
 
@@ -145,7 +162,8 @@ def run(request, profile, model=None, shown_ids=()):
         trace.append({"step": "checks", "attempt": attempt, "seconds": round(time.perf_counter() - t, 3),
                       "ok": ok, "reason": reason, "warnings": warnings})
         if ok:
-            warnings += [{"source": "search", "rule": "relaxed", "item": r} for r in found.relaxed]
+            warnings += [{"source": "search", "rule": "relaxed", "item": r,
+                          "message": f"No recipe matched every preference; this one ignores: {r}."} for r in found.relaxed]
             return {"status": "recipe", "recipe": recipe, "source_recipe_id": source.recipe_id, "warnings": warnings,
                     "reason": None, "attempts": attempt, "seconds": round(time.perf_counter() - start, 2),
                     "trace": trace}

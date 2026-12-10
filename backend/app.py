@@ -137,7 +137,7 @@ def _recipe_response(result):
             "title": recipe["title"], "servings": recipe.get("servings"),
             "ingredients": recipe["ingredients"], "steps": recipe["steps"],
             "time": None, "tags": None, "src": "Adapted from a recipe in the Nibble collection", "pairing": None,
-            "notes": [f"{w['source']}: {w['rule']} ({w['item']})" for w in result["warnings"]],
+            "notes": [w["message"] for w in result["warnings"]],
             "label": "Original"}
 
 

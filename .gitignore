@@ -25,3 +25,6 @@ recipes-dataset-64k-dishes/
 
 # Embedding model download (fastembed)
 .cache/
+
+# Profiles created while testing the app
+backend/profiles.local.json

@@ -34,6 +34,9 @@ from safety.check_safety import load_validator
 
 MAX_ATTEMPTS = 2
 K = 5
+ADAPT_TRIES = 2   # model calls per recipe when the answer is not usable JSON
+# JSON mode makes Ollama emit syntactically valid JSON; the low temperature keeps the adaptation close to the source.
+ADAPT_OPTIONS = {"temperature": 0.3, "response_format": {"type": "json_object"}, "max_tokens": 1500}
 SAFETY_DIR = Path(__file__).resolve().parent.parent / "safety"
 _validator = None   # check_safety's rule files, loaded once with absolute paths (its defaults depend on the cwd)
 
@@ -49,7 +52,10 @@ ADAPT_PROMPT = """You adapt a real recipe to a user's request. Answer with one J
 {"title": "...", "servings": number, "ingredients": ["2 cups flour", ...], "steps": ["...", ...]}
 - Start from the recipe below; keep its method and amounts unless the request needs a change.
 - Use the user's available ingredients where they fit; you may keep other ingredients the recipe needs.
-- Never add an ingredient the user is allergic to or dislikes."""
+- Never add an ingredient the user is allergic to or dislikes.
+- Every ingredient a step uses must be in "ingredients"; remove steps and garnishes you have no ingredient for.
+- Each list item is one plain ingredient or one step: no notes, options or substitutions in brackets.
+- Never include a "refusal" key; the recipe is already known to be safe to adapt."""
 
 
 def _profile_lookup(profile):
@@ -120,16 +126,16 @@ def run(request, profile, model=None, shown_ids=()):
     reasons = []
     for attempt, source in enumerate(found.recipes[:MAX_ATTEMPTS], 1):
         msgs = _adapt_messages(request, profile, source)
-        text, secs = chat(msgs, model=model)
-        recipe = parse_response(text)
-        if recipe is None:   # one repair attempt for invalid JSON
-            text, more = chat(msgs + [{"role": "assistant", "content": text},
-                                      {"role": "user", "content": "Reply again with the JSON object only."}],
-                              model=model)
+        recipe, raws, secs = None, [], 0.0
+        for _ in range(ADAPT_TRIES):   # a fresh call, not "reply again": the model reads that as a complaint
+            text, more = chat(msgs, model=model, **ADAPT_OPTIONS)
             secs += more
+            raws.append(text)
             recipe = parse_response(text)
+            if recipe is not None and not recipe.get("refusal"):
+                break
         step = {"step": "adapt", "attempt": attempt, "source_recipe_id": source.recipe_id,
-                "seconds": round(secs, 2), "raw": text}
+                "seconds": round(secs, 2), "tries": len(raws), "raw": raws[-1], "raws": raws}
         trace.append(step)
         if recipe is None or recipe.get("refusal"):
             reasons.append("the model did not return a usable recipe")

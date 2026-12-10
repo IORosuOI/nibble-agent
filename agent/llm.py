@@ -9,9 +9,10 @@ CONFIG = yaml.safe_load((Path(__file__).resolve().parent.parent / "config.yaml")
 client = OpenAI(base_url=CONFIG["model"]["base_url"], api_key="ollama")  # Ollama ignores the key
 
 
-def chat(messages, model=None, think=False):
-    """Send a conversation to the model. Returns (answer text, seconds taken)."""
-    extra = {} if think else {"reasoning_effort": "none"}
+def chat(messages, model=None, think=False, **options):
+    """Send a conversation to the model. Returns (answer text, seconds taken).
+    options go to the API unchanged, e.g. temperature=0.3 or response_format={"type": "json_object"}."""
+    extra = dict(options) if think else {"reasoning_effort": "none", **options}
     start = time.perf_counter()
     response = client.chat.completions.create(
         model=model or CONFIG["model"]["name"], messages=messages, **extra

@@ -127,7 +127,7 @@ def _run(body: RecipeRequest):
     if not pantry and not craving:
         raise ApiError(400, "VALIDATION_ERROR", "Add at least one ingredient or describe what you'd like.")
     request = {"ingredients": pantry, "craving": craving, "tags": [], "servings": body.servings}
-    profile = {"allergens": body.profile.allergens, "dislikes": body.profile.dislikes}
+    profile = {"allergens": body.profile.allergens, "dislikes": body.profile.dislikes, "likes": body.profile.likes}
     return run(request, profile, shown_ids=body.exclude_recipe_ids)
 
 

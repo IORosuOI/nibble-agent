@@ -22,10 +22,12 @@ During evaluation set NIBBLE_EVAL_MODE=1 so the golden-set recipes are never ret
 """
 import json
 import time
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
 from agent.llm import chat
+from agent.servings import scale_ingredient
 from rag.rewrite import messages as rewrite_messages, parse_rewrite, request_text
 from rag.tool import search_recipes
 from recipe_eval.prompt import parse_response
@@ -65,7 +67,7 @@ ADAPT_PROMPT = """You adapt a real recipe to a user's request. Answer with one J
 - Never add an ingredient the user is allergic to or dislikes.
 - Every ingredient a step uses must be in "ingredients"; remove steps and garnishes you have no ingredient for.
 - Each list item is one plain ingredient or one step: no notes, options or substitutions in brackets.
-- If the request gives servings, set "servings" to that number and scale every amount to match.
+- Keep the recipe's amounts and its "servings" number; the app scales them to the user's servings afterwards.
 - Never include a "refusal" key; the recipe is already known to be safe to adapt."""
 
 
@@ -79,14 +81,26 @@ def _adapt_messages(request, profile, recipe):
     source = {"title": recipe.title, "servings": recipe.servings, "ingredients": recipe.ingredients,
               "steps": recipe.steps}
     user = [request_text(request)]
-    if request.get("servings"):
-        user.append(f"Servings: {request['servings']}")
     if profile.get("allergens"):
         user.append("Allergic to: " + ", ".join(profile["allergens"]))
     if profile.get("dislikes"):
         user.append("Dislikes: " + ", ".join(profile["dislikes"]))
+    if profile.get("likes"):
+        user.append("Likes (use where they fit, never required): " + ", ".join(profile["likes"]))
     user.append("Recipe:\n" + json.dumps(source, ensure_ascii=False))
     return [{"role": "system", "content": ADAPT_PROMPT}, {"role": "user", "content": "\n".join(user)}]
+
+
+def _scale(recipe, source, want):
+    """Scale the amounts from the source recipe's servings to the requested ones, in place."""
+    try:
+        has = Fraction(str(source.servings)).limit_denominator(8) if source.servings else None
+    except (ValueError, ZeroDivisionError):
+        has = None
+    if not want or not has or has <= 0 or has == want:
+        return
+    recipe["ingredients"] = [scale_ingredient(i, Fraction(want) / has) for i in recipe["ingredients"]]
+    recipe["servings"] = want
 
 
 def _checks(recipe, profile):
@@ -157,6 +171,7 @@ def run(request, profile, model=None, shown_ids=()):
         if recipe is None or recipe.get("refusal"):
             reasons.append("the model did not return a usable recipe")
             continue
+        _scale(recipe, source, request.get("servings"))
         t = time.perf_counter()
         ok, warnings, reason = _checks(recipe, profile)
         trace.append({"step": "checks", "attempt": attempt, "seconds": round(time.perf_counter() - t, 3),

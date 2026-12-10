@@ -54,6 +54,10 @@ class ProfileFields(BaseModel):
     likes: list[str] = []
 
 
+class NewProfile(ProfileFields):
+    id: str | None = None   # ui/API.md: the browser sends an id; the backend makes one when it doesn't
+
+
 class ActiveProfile(BaseModel):
     profile_id: str
 
@@ -89,8 +93,9 @@ def get_profile(profile_id: str):
 
 
 @app.post("/api/profiles", status_code=201)
-def create_profile(profile: Profile):
-    _check_name(profile.name)
+def create_profile(body: NewProfile):
+    _check_name(body.name)
+    profile = Profile(**{**body.model_dump(), "id": body.id or f"p{uuid.uuid4().hex[:12]}"})
     if any(p.id == profile.id for p in list_profiles()):
         raise ApiError(400, "VALIDATION_ERROR", f"A profile with id {profile.id} already exists.")
     save_profile(profile)

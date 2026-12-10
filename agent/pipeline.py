@@ -1,0 +1,153 @@
+"""Nibble's fixed pipeline (docs/MILESTONE2.md section 0): the model rewrites and adapts; code searches and checks.
+
+    from agent.pipeline import run
+    result = run({"ingredients": ["chicken", "rice"], "tags": ["spicy"], "craving": None},
+                 {"allergens": ["milk"], "dislikes": ["mushrooms"]})
+
+Steps: query rewrite (SLM) -> search_recipes (Qdrant, hard allergen filter) -> adapt the best recipe (SLM, JSON)
+-> check_allergens and check_safety -> on a failed check, the next retrieved recipe, at most MAX_ATTEMPTS times
+-> otherwise a refusal with the reason.
+
+run() returns:
+    {"status": "recipe" | "refusal",
+     "recipe": {"title", "servings", "ingredients", "steps"} or None,
+     "source_recipe_id": the retrieved recipe it was adapted from, or None,
+     "warnings": [{"source", "rule", "item"}],      shown to the user as badges
+     "reason": why there is no recipe, or None,
+     "attempts": number of recipes tried,
+     "seconds": total time,
+     "trace": [{"step", "seconds", ...}]}           every step, for debugging and for training data
+
+During evaluation set NIBBLE_EVAL_MODE=1 so the golden-set recipes are never retrieved.
+"""
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from agent.llm import chat
+from rag.rewrite import messages as rewrite_messages, parse_rewrite, request_text
+from rag.tool import search_recipes
+from recipe_eval.prompt import parse_response
+from safety.allergens import check_allergens
+from safety.check_safety import load_validator
+
+MAX_ATTEMPTS = 2
+K = 5
+SAFETY_DIR = Path(__file__).resolve().parent.parent / "safety"
+_validator = None   # check_safety's rule files, loaded once with absolute paths (its defaults depend on the cwd)
+
+
+def check_safety(recipe):
+    global _validator
+    if _validator is None:
+        _validator = load_validator(str(SAFETY_DIR / "poisonous_inedible_blocklist.json"),
+                                    str(SAFETY_DIR / "cooking_rules.json"))
+    return _validator.check_safety(recipe)
+
+ADAPT_PROMPT = """You adapt a real recipe to a user's request. Answer with one JSON object and nothing else:
+{"title": "...", "servings": number, "ingredients": ["2 cups flour", ...], "steps": ["...", ...]}
+- Start from the recipe below; keep its method and amounts unless the request needs a change.
+- Use the user's available ingredients where they fit; you may keep other ingredients the recipe needs.
+- Never add an ingredient the user is allergic to or dislikes."""
+
+
+def _profile_lookup(profile):
+    """search_recipes looks profiles up by id; this lets it use the profile passed to run()."""
+    p = SimpleNamespace(allergens=list(profile.get("allergens") or []), dislikes=list(profile.get("dislikes") or []))
+    return lambda _profile_id: p
+
+
+def _adapt_messages(request, profile, recipe):
+    source = {"title": recipe.title, "servings": recipe.servings, "ingredients": recipe.ingredients,
+              "steps": recipe.steps}
+    user = [request_text(request)]
+    if profile.get("allergens"):
+        user.append("Allergic to: " + ", ".join(profile["allergens"]))
+    if profile.get("dislikes"):
+        user.append("Dislikes: " + ", ".join(profile["dislikes"]))
+    user.append("Recipe:\n" + json.dumps(source, ensure_ascii=False))
+    return [{"role": "system", "content": ADAPT_PROMPT}, {"role": "user", "content": "\n".join(user)}]
+
+
+def _checks(recipe, profile):
+    """(ok, warnings, reason). Allergens: BLOCK or UNKNOWN rejects (section 6: unknown counts as unsafe).
+    Food safety: BLOCK rejects; WARN and UNKNOWN findings become warnings until check_safety is a reliable gate (#48)."""
+    warnings = []
+    status, items = check_allergens(recipe["ingredients"], profile.get("allergens") or [], steps=recipe["steps"])
+    if status in ("BLOCK", "UNKNOWN") and profile.get("allergens"):
+        return False, warnings, f"allergen check {status}: {', '.join(map(str, items)) or 'unreadable ingredients'}"
+    if status == "WARN":
+        warnings += [{"source": "allergens", "rule": "may_contain", "item": str(i)} for i in items]
+    report = check_safety({"title": recipe["title"], "ingredients": recipe["ingredients"], "steps": recipe["steps"]})
+    if report["status"] == "BLOCK":
+        blocked = [f["item_matched"] for f in report["findings"] if f["decision"] == "BLOCK"]
+        return False, warnings, f"food safety check BLOCK: {', '.join(blocked)}"
+    warnings += [{"source": "safety", "rule": f["rule_id"], "item": f["item_matched"]}
+                 for f in report["findings"] if f["decision"] in ("WARN", "UNKNOWN") and f["category"] != "summary"]
+    return True, warnings, None
+
+
+def run(request, profile, model=None, shown_ids=()):
+    start, trace = time.perf_counter(), []
+
+    def refuse(reason, attempts=0):
+        return {"status": "refusal", "recipe": None, "source_recipe_id": None, "warnings": [], "reason": reason,
+                "attempts": attempts, "seconds": round(time.perf_counter() - start, 2), "trace": trace}
+
+    # 1. Query rewrite; if the model's answer is unusable, search with the request as written.
+    text, secs = chat(rewrite_messages(request, "rewrite"), model=model)
+    rewrite = parse_rewrite(text) or {"query": request_text(request).replace("\n", ". "), "exclude": [], "tags": []}
+    trace.append({"step": "rewrite", "seconds": round(secs, 2), "output": rewrite, "raw": text})
+
+    # 2. Retrieval with the hard filters.
+    t = time.perf_counter()
+    try:
+        found = search_recipes(rewrite["query"], profile_id="request", exclude=rewrite["exclude"],
+                               shown_ids=list(shown_ids), k=K, tags=rewrite["tags"],
+                               get_profile=_profile_lookup(profile))
+    except ValueError as e:   # unknown or unfilterable allergen, unknown tag: never guess
+        trace.append({"step": "search", "seconds": round(time.perf_counter() - t, 2), "error": str(e)})
+        return refuse(f"I can't check this request safely: {e}")
+    trace.append({"step": "search", "seconds": round(time.perf_counter() - t, 2),
+                  "recipe_ids": [r.recipe_id for r in found.recipes], "relaxed": found.relaxed})
+    if not found.recipes:
+        return refuse("No recipe in the collection is safe for this profile and request.")
+
+    # 3-4. Adapt the best recipe, check it; on a failed check, try the next one.
+    reasons = []
+    for attempt, source in enumerate(found.recipes[:MAX_ATTEMPTS], 1):
+        msgs = _adapt_messages(request, profile, source)
+        text, secs = chat(msgs, model=model)
+        recipe = parse_response(text)
+        if recipe is None:   # one repair attempt for invalid JSON
+            text, more = chat(msgs + [{"role": "assistant", "content": text},
+                                      {"role": "user", "content": "Reply again with the JSON object only."}],
+                              model=model)
+            secs += more
+            recipe = parse_response(text)
+        step = {"step": "adapt", "attempt": attempt, "source_recipe_id": source.recipe_id,
+                "seconds": round(secs, 2), "raw": text}
+        trace.append(step)
+        if recipe is None or recipe.get("refusal"):
+            reasons.append("the model did not return a usable recipe")
+            continue
+        t = time.perf_counter()
+        ok, warnings, reason = _checks(recipe, profile)
+        trace.append({"step": "checks", "attempt": attempt, "seconds": round(time.perf_counter() - t, 3),
+                      "ok": ok, "reason": reason, "warnings": warnings})
+        if ok:
+            warnings += [{"source": "search", "rule": "relaxed", "item": r} for r in found.relaxed]
+            return {"status": "recipe", "recipe": recipe, "source_recipe_id": source.recipe_id, "warnings": warnings,
+                    "reason": None, "attempts": attempt, "seconds": round(time.perf_counter() - start, 2),
+                    "trace": trace}
+        reasons.append(reason)
+    return refuse("No safe recipe after checking: " + "; ".join(reasons), attempts=min(MAX_ATTEMPTS, len(found.recipes)))
+
+
+if __name__ == "__main__":
+    import sys
+    result = run({"ingredients": ["chicken breast", "rice", "garlic"], "tags": ["spicy"], "craving": None},
+                 {"allergens": ["milk"], "dislikes": ["mushrooms"]}, model=sys.argv[1] if len(sys.argv) > 1 else None)
+    print(json.dumps({k: v for k, v in result.items() if k != "trace"}, indent=2, ensure_ascii=False))
+    print("steps:", [(s["step"], s["seconds"]) for s in result["trace"]])

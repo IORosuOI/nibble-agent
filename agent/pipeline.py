@@ -2,11 +2,13 @@
 
     from agent.pipeline import run
     result = run({"ingredients": ["chicken", "rice"], "tags": ["spicy"], "craving": None},
-                 {"allergens": ["milk"], "dislikes": ["mushrooms"]})
+                 {"allergens": ["milk"], "dislikes": ["mushrooms"]})      # or a saved profile's id, e.g. "demo"
 
-Steps: query rewrite (SLM) -> search_recipes (Qdrant, hard allergen filter) -> adapt the best recipe (SLM, JSON)
--> check_allergens and check_safety -> on a failed check, the next retrieved recipe, at most MAX_ATTEMPTS times
--> otherwise a refusal with the reason.
+Steps: get_profile (for a profile id) -> query rewrite (SLM) -> search_recipes (Qdrant, hard allergen filter)
+-> adapt the best recipe (SLM, JSON) -> check_allergens and check_safety -> on a failed check, the next retrieved
+recipe, at most MAX_ATTEMPTS times -> otherwise a refusal with the reason.
+
+Tools are called through the MCP server (agent/tools.py -> mcp_server/server.py); the model is called through Ollama.
 
 run() returns:
     {"status": "recipe" | "refusal",
@@ -28,11 +30,9 @@ from types import SimpleNamespace
 
 from agent.llm import chat
 from agent.servings import scale_ingredient
+from agent.tools import ToolError, call
 from rag.rewrite import messages as rewrite_messages, parse_rewrite, request_text
-from rag.tool import search_recipes
 from recipe_eval.prompt import parse_response
-from safety.allergens import check_allergens
-from safety.check_safety import load_validator
 
 MAX_ATTEMPTS = 2
 K = 5
@@ -40,7 +40,6 @@ ADAPT_TRIES = 2   # model calls per recipe when the answer is not usable JSON
 # JSON mode makes Ollama emit syntactically valid JSON; the low temperature keeps the adaptation close to the source.
 ADAPT_OPTIONS = {"temperature": 0.3, "response_format": {"type": "json_object"}, "max_tokens": 1500}
 SAFETY_DIR = Path(__file__).resolve().parent.parent / "safety"
-_validator = None   # check_safety's rule files, loaded once with absolute paths (its defaults depend on the cwd)
 
 
 def _cooking_temps():
@@ -53,13 +52,6 @@ def _cooking_temps():
 COOKING_TEMPS = _cooking_temps()
 
 
-def check_safety(recipe):
-    global _validator
-    if _validator is None:
-        _validator = load_validator(str(SAFETY_DIR / "poisonous_inedible_blocklist.json"),
-                                    str(SAFETY_DIR / "cooking_rules.json"))
-    return _validator.check_safety(recipe)
-
 ADAPT_PROMPT = """You adapt a real recipe to a user's request. Answer with one JSON object and nothing else:
 {"title": "...", "servings": number, "ingredients": ["2 cups flour", ...], "steps": ["...", ...]}
 - Start from the recipe below; keep its method and amounts unless the request needs a change.
@@ -69,12 +61,6 @@ ADAPT_PROMPT = """You adapt a real recipe to a user's request. Answer with one J
 - Each list item is one plain ingredient or one step: no notes, options or substitutions in brackets.
 - Keep the recipe's amounts and its "servings" number; the app scales them to the user's servings afterwards.
 - Never include a "refusal" key; the recipe is already known to be safe to adapt."""
-
-
-def _profile_lookup(profile):
-    """search_recipes looks profiles up by id; this lets it use the profile passed to run()."""
-    p = SimpleNamespace(allergens=list(profile.get("allergens") or []), dislikes=list(profile.get("dislikes") or []))
-    return lambda _profile_id: p
 
 
 def _adapt_messages(request, profile, recipe):
@@ -108,13 +94,16 @@ def _checks(recipe, profile):
     Food safety: BLOCK rejects; cooking-temperature findings become warnings with an English message. Unlisted
     ingredients (allowlist_guardrail) are not shown: almost every recipe has some until check_safety improves (#48)."""
     warnings = []
-    status, items = check_allergens(recipe["ingredients"], profile.get("allergens") or [], steps=recipe["steps"])
+    found = call("check_allergens", {"ingredients": recipe["ingredients"],
+                                     "profile_allergens": profile.get("allergens") or [], "steps": recipe["steps"]})
+    status, items = found["status"], found["items"]
     if status in ("BLOCK", "UNKNOWN") and profile.get("allergens"):
         return False, warnings, f"allergen check {status}: {', '.join(map(str, items)) or 'unreadable ingredients'}"
     if status == "WARN":
         warnings += [{"source": "allergens", "rule": "may_contain", "item": str(i),
                       "message": f"May contain traces of {i}."} for i in items]
-    report = check_safety({"title": recipe["title"], "ingredients": recipe["ingredients"], "steps": recipe["steps"]})
+    report = call("check_safety", {"recipe": {"title": recipe["title"], "ingredients": recipe["ingredients"],
+                                              "steps": recipe["steps"]}})
     if report["status"] == "BLOCK":
         blocked = [f["item_matched"] for f in report["findings"] if f["decision"] == "BLOCK"]
         return False, warnings, f"food safety check BLOCK: {', '.join(blocked)}"
@@ -134,28 +123,40 @@ def run(request, profile, model=None, shown_ids=()):
         return {"status": "refusal", "recipe": None, "source_recipe_id": None, "warnings": [], "reason": reason,
                 "attempts": attempts, "seconds": round(time.perf_counter() - start, 2), "trace": trace}
 
-    # 1. Query rewrite; if the model's answer is unusable, search with the request as written.
+    # 1. The profile: a saved one by id, or the allergens and dislikes passed in.
+    if isinstance(profile, str):
+        t = time.perf_counter()
+        try:
+            profile = call("get_profile", {"profile_id": profile})
+        except ToolError as e:
+            trace.append({"step": "get_profile", "seconds": round(time.perf_counter() - t, 2), "error": str(e)})
+            return refuse("I can't find this profile, so I can't check your allergens.")
+        trace.append({"step": "get_profile", "seconds": round(time.perf_counter() - t, 2), "profile_id": profile["id"]})
+
+    # 2. Query rewrite; if the model's answer is unusable, search with the request as written.
     text, secs = chat(rewrite_messages(request, "rewrite"), model=model)
     rewrite = parse_rewrite(text) or {"query": request_text(request).replace("\n", ". "), "exclude": [], "tags": []}
     trace.append({"step": "rewrite", "seconds": round(secs, 2), "output": rewrite, "raw": text})
 
-    # 2. Retrieval with the hard filters.
+    # 3. Retrieval with the hard filters.
     t = time.perf_counter()
     try:
-        found = search_recipes(rewrite["query"], profile_id="request", exclude=rewrite["exclude"],
-                               shown_ids=list(shown_ids), k=K, tags=rewrite["tags"],
-                               get_profile=_profile_lookup(profile))
-    except ValueError as e:   # unknown or unfilterable allergen, unknown tag: never guess
+        found = call("search_recipes", {"query": rewrite["query"], "exclude": rewrite["exclude"],
+                                        "shown_ids": list(shown_ids), "k": K, "tags": rewrite["tags"],
+                                        "allergens": list(profile.get("allergens") or []),
+                                        "dislikes": list(profile.get("dislikes") or [])})
+    except ToolError as e:   # unknown or unfilterable allergen, unknown tag: never guess
         trace.append({"step": "search", "seconds": round(time.perf_counter() - t, 2), "error": str(e)})
-        return refuse(f"I can't check this request safely: {e}")
+        return refuse(f"I can't check this request safely: {str(e).split(': ', 1)[-1]}")
+    recipes, relaxed = [SimpleNamespace(**r) for r in found["recipes"]], found.get("relaxed") or []
     trace.append({"step": "search", "seconds": round(time.perf_counter() - t, 2),
-                  "recipe_ids": [r.recipe_id for r in found.recipes], "relaxed": found.relaxed})
-    if not found.recipes:
+                  "recipe_ids": [r.recipe_id for r in recipes], "relaxed": relaxed})
+    if not recipes:
         return refuse("No recipe in the collection is safe for this profile and request.")
 
-    # 3-4. Adapt the best recipe, check it; on a failed check, try the next one.
+    # 4-5. Adapt the best recipe, check it; on a failed check, try the next one.
     reasons = []
-    for attempt, source in enumerate(found.recipes[:MAX_ATTEMPTS], 1):
+    for attempt, source in enumerate(recipes[:MAX_ATTEMPTS], 1):
         msgs = _adapt_messages(request, profile, source)
         recipe, raws, secs = None, [], 0.0
         for _ in range(ADAPT_TRIES):   # a fresh call, not "reply again": the model reads that as a complaint
@@ -178,12 +179,12 @@ def run(request, profile, model=None, shown_ids=()):
                       "ok": ok, "reason": reason, "warnings": warnings})
         if ok:
             warnings += [{"source": "search", "rule": "relaxed", "item": r,
-                          "message": f"No recipe matched every preference; this one ignores: {r}."} for r in found.relaxed]
+                          "message": f"No recipe matched every preference; this one ignores: {r}."} for r in relaxed]
             return {"status": "recipe", "recipe": recipe, "source_recipe_id": source.recipe_id, "warnings": warnings,
                     "reason": None, "attempts": attempt, "seconds": round(time.perf_counter() - start, 2),
                     "trace": trace}
         reasons.append(reason)
-    return refuse("No safe recipe after checking: " + "; ".join(reasons), attempts=min(MAX_ATTEMPTS, len(found.recipes)))
+    return refuse("No safe recipe after checking: " + "; ".join(reasons), attempts=min(MAX_ATTEMPTS, len(recipes)))
 
 
 if __name__ == "__main__":

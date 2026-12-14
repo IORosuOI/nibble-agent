@@ -28,3 +28,7 @@ recipes-dataset-64k-dishes/
 
 # Profiles created while testing the app
 backend/profiles.local.json
+
+# Fine-tuning outputs (adapters, checkpoints)
+training/runs/*/*
+!training/runs/*/run_info.json

@@ -118,6 +118,8 @@ def main(argv=None):
         profile = profile_for(rng, request["ingredients"])
         tried += 1
         result = run(request, profile, model=args.model, shown_ids=[row["recipe_id"]])
+        if "Error executing tool" in (result["reason"] or ""):
+            sys.exit(f"stopped: a tool failed ({result['reason']}). Is Qdrant running? kept {kept} so far")
         adapts = [s for s in result["trace"] if s["step"] == "adapt"]
         if result["status"] != "recipe" or result["attempts"] != 1 or not adapts:
             reason = "refused" if result["status"] != "recipe" else "first recipe failed a check"

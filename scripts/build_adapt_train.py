@@ -41,7 +41,9 @@ ALLERGENS = ["gluten"] * 6 + ["milk"] * 5 + ["egg"] * 4 + ["tree_nut"] * 4 + ["p
 DISLIKES = ["mushrooms", "onion", "garlic", "cilantro", "olives", "tomato", "bell pepper", "spinach", "eggplant",
             "zucchini", "coconut", "raisins", "blue cheese", "anchovies", "celery", "cucumber", "honey", "cinnamon",
             "ginger", "beets", "brussels sprouts", "peas", "pork", "lamb", "tofu"]
-NOTE = re.compile(r"\b(optional|omit|if using|if desired|or to taste|substitut\w*|instead of|if available)\b", re.I)
+# Notes the model invents ("(omit if unavailable)", "substitute: shallot"). Notes copied from the source recipe, such as
+# "(optional)" or "or to taste", are normal recipe text and are kept.
+NOTE = re.compile(r"\b(omit|if unavailable|if available|substitut\w*|instead of|optional additions?)\b", re.I)
 
 
 def profile_for(rng, pantry):

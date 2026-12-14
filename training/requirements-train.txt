@@ -1,0 +1,10 @@
+# Fine-tuning only (not needed to run the app). CUDA machine for 4-bit QLoRA: pip install -r training/requirements-train.txt
+# Install torch first with the build that matches your CUDA version (https://pytorch.org/get-started/locally/).
+torch
+transformers>=5.3      # Qwen3.5 support
+trl>=1.0
+peft>=0.19
+datasets
+accelerate
+bitsandbytes; platform_system == "Linux"   # 4-bit loading; CUDA only
+# Optional, much faster Gated DeltaNet layers on CUDA: flash-linear-attention, causal-conv1d

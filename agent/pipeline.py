@@ -60,6 +60,8 @@ ADAPT_PROMPT = """You adapt a real recipe to a user's request. Answer with one J
 - Every ingredient a step uses must be in "ingredients"; remove steps and garnishes you have no ingredient for.
 - Each list item is one plain ingredient or one step: no notes, options or substitutions in brackets.
 - Keep the recipe's amounts and its "servings" number; the app scales them to the user's servings afterwards.
+- For meat, poultry, fish and eggs, say in the steps when they are done, with the safe internal temperature
+  (e.g. "until the chicken reaches 75 °C inside").
 - Never include a "refusal" key; the recipe is already known to be safe to adapt."""
 
 
@@ -167,7 +169,8 @@ def run(request, profile, model=None, shown_ids=()):
             if recipe is not None and not recipe.get("refusal"):
                 break
         step = {"step": "adapt", "attempt": attempt, "source_recipe_id": source.recipe_id,
-                "seconds": round(secs, 2), "tries": len(raws), "raw": raws[-1], "raws": raws}
+                "seconds": round(secs, 2), "tries": len(raws), "raw": raws[-1], "raws": raws,
+                "messages": msgs}   # the exact prompt, so passing answers can become training examples
         trace.append(step)
         if recipe is None or recipe.get("refusal"):
             reasons.append("the model did not return a usable recipe")

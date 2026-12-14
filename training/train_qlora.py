@@ -55,6 +55,8 @@ def parse_args(argv=None):
     p.add_argument("--eval-steps", type=int, default=100)
     p.add_argument("--seed", type=int, default=11)
     p.add_argument("--no-quant", action="store_true", help="plain LoRA without 4-bit loading (no CUDA needed)")
+    p.add_argument("--hub-kernels", action="store_true",
+                   help="let transformers download optimized layer kernels from the Hub (off: plain PyTorch layers)")
     p.add_argument("--resume", action="store_true", help="continue from the last checkpoint of this run")
     p.add_argument("--dry-run", action="store_true", help="only build the data and print token lengths")
     return p.parse_args(argv)
@@ -145,7 +147,9 @@ def main(argv=None):
     bf16 = cuda and torch.cuda.is_bf16_supported()
     dtype = torch.bfloat16 if bf16 else torch.float32
 
-    load = {"dtype": dtype}
+    # transformers 5 downloads kernels from the Hub at load time when the `kernels` package is installed; they need
+    # Triton and fail or fall back on some setups (WSL), so they are off unless asked for.
+    load = {"dtype": dtype, "use_kernels": args.hub_kernels}
     if not args.no_quant:
         load["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
                                                          bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=dtype)

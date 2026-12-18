@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nibble prototype</title>
+<title>Nibble</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
@@ -274,7 +274,7 @@ dialog::backdrop{background:rgba(10,20,14,.45)}
   </header>
 
   <div class="banner" id="banner">
-    <p>Profiles sync with the local backend when available. Recipe generation and agent steps are still simulated in your browser.</p>
+    <p>Profiles and recipes are generated and checked by the local Nibble backend.</p>
     <button class="chip-x" id="banner-x" type="button" aria-label="Dismiss"></button>
   </div>
 
@@ -362,6 +362,9 @@ const joinList = a => { a = a.filter(Boolean); return a.length < 2 ? (a[0] || ''
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 class BackendUnavailableError extends Error {}
+class ApiResponseError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
 async function apiRequest(path, { method = 'GET', payload } = {}) {
   let response;
   try {
@@ -371,16 +374,17 @@ async function apiRequest(path, { method = 'GET', payload } = {}) {
       body: payload === undefined ? undefined : JSON.stringify(payload)
     });
   } catch {
-    throw new BackendUnavailableError('The profile service could not be reached.');
+    throw new BackendUnavailableError('The backend could not be reached.');
   }
   let data;
   try {
     data = await response.json();
   } catch {
-    throw new Error('The profile service returned invalid JSON.');
+    throw new Error('The backend returned invalid JSON.');
   }
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Profile request failed (${response.status}).`);
+    const message = data?.error?.message || `API request failed (${response.status}).`;
+    throw new ApiResponseError(message, response.status);
   }
   return data;
 }
@@ -392,11 +396,10 @@ function lev(a, b) {
   return d[m][n];
 }
 
-/* ---------- data (simulated) ---------- */
+/* ---------- UI data ---------- */
 // Daily reference values for an adult (WHO / EU reference intakes)
 const DV = { kcal: 2000, fat: 70, sugar: 50, salt: 5 };
 const DV_LABEL = { kcal: 'Calories', fat: 'Fat', sugar: 'Sugar', salt: 'Salt' };
-const DV_UNIT = { kcal: 'kcal', fat: 'g', sugar: 'g', salt: 'g' };
 const NKEYS = ['kcal', 'protein', 'fat', 'sugar', 'salt'];
 
 // per unit: [kcal, protein g, fat g, sugar g, salt g]; al = EU allergen families
@@ -483,57 +486,6 @@ const SUBS = {
   'carrot':['spring onion'], 'white wine':['low-sodium stock'], 'garlic':['shallot'],
   'fresh ginger':['ground cumin'], 'tomato passata':['chicken stock']
 };
-const DEFAULT_QTY = { g:80, ml:100, tbsp:1, tsp:.5, clove:1, pcs:.5 };
-
-// roles: main, aromatic, base, season, finish, enrich, garnish. {aromatics} {enrich} {garnish} list every live line of that role.
-const RECIPES = [
-  { id:'r1', title:'One-pot lemon garlic chicken with spinach rice', time:35, tags:['comforting','one pot','high protein'],
-    src:'Adapted from RecipeNLG #104822 and a saved web recipe',
-    pairing:'Strong match: garlic with lemon. Novel but plausible: lemon with spinach.',
-    lines:[['chicken thighs',150,'main'],['basmati rice',75,'main'],['spinach',60,'main'],['garlic',2,'aromatic'],['onion',.5,'aromatic'],['lemon',.5,'finish'],['olive oil',1,'base'],['chicken stock',200,'base'],['salt',.25,'season'],['parsley',1,'garnish']],
-    steps:['Season the {0} with the {8} and brown it in the {6} in a wide pot, about 5 minutes per side. Set it aside.',
-           'In the same pot, soften the {aromatics} for 3 minutes.',
-           'Stir in the {1}, pour in the {7}, then nestle the {0} back on top. Cover and simmer for 18 minutes, until the {1} is tender and the {0} is cooked through (75 °C inside for poultry).',
-           'Fold in the {2} with the zest and juice of the {5}. Rest, covered, for 5 minutes.',
-           'Finish with {garnish}.'] },
-  { id:'r3', title:'Ginger chicken, spinach and rice soup', time:40, tags:['comforting','one pot','light'],
-    src:'Adapted from RecipeNLG #512907',
-    pairing:'Strong match: ginger with garlic. Novel but plausible: ginger with spinach.',
-    lines:[['chicken thighs',120,'main'],['basmati rice',40,'main'],['spinach',50,'main'],['chicken stock',350,'base'],['fresh ginger',2,'aromatic'],['garlic',2,'aromatic'],['carrot',1,'main'],['spring onion',1,'garnish'],['chili flakes',.25,'garnish']],
-    steps:['Bring the {3} to a simmer with the {aromatics}.',
-           'Add the whole {0} and the diced {6}. Poach for 15 minutes, until cooked through (75 °C inside for poultry), then lift it out and shred it.',
-           'Stir the {1} into the pot and simmer for 12 minutes.',
-           'Return the shredded {0}, add the {2} and cook for 1 more minute.',
-           'Finish with {garnish}.'] },
-  { id:'r2', title:'Coconut chicken and spinach curry with rice', time:30, tags:['comforting','quick','creamy'],
-    src:'Adapted from RecipeNLG #388410',
-    pairing:'Strong match: ginger with lime. Novel but plausible: coconut with spinach.',
-    lines:[['chicken breast',140,'main'],['basmati rice',70,'main'],['spinach',60,'main'],['coconut milk',100,'base'],['red curry paste',1,'season'],['garlic',1,'aromatic'],['fresh ginger',1,'aromatic'],['onion',.5,'aromatic'],['olive oil',.5,'base'],['lime',.5,'finish'],['cilantro',1,'garnish']],
-    steps:['Cook the {1} in a small pot with twice its volume of water, about 12 minutes.',
-           'Meanwhile, soften the {aromatics} in the {8} for 3 minutes, then stir in the {4} for 1 minute.',
-           'Add the {0}, cut into bite-size pieces, and pour in the {3}. Simmer for 10 minutes, until cooked through (75 °C inside for poultry).',
-           'Wilt in the {2} and squeeze in the {9}. Serve over the {1}.',
-           'Finish with {garnish}.'] },
-  { id:'r4', title:'Smoky chickpea, spinach and rice skillet', time:30, tags:['one pot','vegetarian','quick'],
-    src:'Adapted from a saved web recipe',
-    pairing:'Strong match: smoked paprika with tomato. Novel but plausible: cumin with spinach.',
-    lines:[['chickpeas',150,'main'],['basmati rice',60,'main'],['spinach',60,'main'],['tomato passata',150,'base'],['smoked paprika',1,'season'],['ground cumin',.5,'season'],['garlic',2,'aromatic'],['onion',.5,'aromatic'],['olive oil',1,'base'],['parmesan',1,'garnish']],
-    steps:['Soften the {aromatics} in the {8} in a deep skillet, 4 minutes.',
-           'Stir in the {4} and {5} for 30 seconds, then add the {1}, the {3} and a mug of water per serving.',
-           'Cover and simmer for 15 minutes, until the {1} is tender.',
-           'Fold in the {0} and {2} and cook for 3 more minutes.',
-           'Finish with {garnish}.'] },
-  { id:'r5', title:'Creamy mushroom and spinach risotto', time:35, tags:['comforting','vegetarian','creamy'],
-    src:'Adapted from RecipeNLG #77215',
-    pairing:'Strong match: mushrooms with parmesan. Novel but plausible: basil with mushrooms.',
-    lines:[['arborio rice',80,'main'],['mushrooms',150,'main'],['spinach',40,'main'],['vegetable stock',300,'base'],['shallot',.5,'aromatic'],['garlic',1,'aromatic'],['white wine',40,'base'],['butter',1,'enrich'],['parmesan',2,'enrich'],['basil',1,'garnish']],
-    steps:['Soften the {aromatics} in a wide pan with a splash of water, 3 minutes. Add the {1} and cook until golden.',
-           'Toast the {0} for 1 minute, then pour in the {6} and let it bubble away.',
-           'Add the {3} a ladle at a time, stirring, for about 18 minutes.',
-           'Stir in the {2} and the {enrich}.',
-           'Finish with {garnish}.'] }
-];
-
 // vocabulary for chip suggestions (grows as people type new ingredients)
 const ALLERGEN_TERMS = ['gluten','wheat','crustaceans','shellfish','eggs','fish','peanuts','soy','milk','lactose','dairy','tree nuts','celery','mustard','sesame','sulphites','lupin','molluscs'];
 const EXTRA = ['chicken','rice','olives','spaghetti','pasta','tomatoes','salmon','shrimp','beef','pork','lamb','eggplant','zucchini','bell pepper','broccoli','potatoes','sweet potatoes','avocado','cheese','yogurt','bread','lentils','black beans','corn','cucumber','feta','tuna','cod','honey','chocolate','coffee','cinnamon','rosemary','thyme','oregano','coriander','spicy food','soups','pickles','anchovies','peas','green beans','cabbage','beetroot','apples','bananas','strawberries','mango','pineapple','coconut','almonds','walnuts','hazelnuts','cashews','tahini','mayonnaise','tofu','tempeh','oats','couscous','bulgur','noodles','garlic','onion','ginger','lemon','lime','basil','parsley','cilantro','cumin','paprika','chili'];
@@ -722,22 +674,6 @@ function profileScore(p, parsed) {
   return hit(parsed.allergens, p.allergens) * 2 + hit(parsed.dislikes, p.dislikes) + hit(parsed.likes, p.likes);
 }
 
-const CRAVE = [
-  [/comfort|cozy|cosy|warm|hearty/, 'comforting', 'Comforting'],
-  [/one[- ]?pot|one pan|few dishes|fewer dishes|less dishes|not a lot of dishes|one pot to wash/, 'one pot', 'One pot'],
-  [/quick|fast|30 ?min|half an hour|hurry/, 'quick', 'Under 30 minutes'],
-  [/protein/, 'high protein', 'High protein'],
-  [/low[- ]?cal|light|lean|healthy/, 'light', 'Light'],
-  [/keto|low[- ]?carb/, 'keto', 'Low carb'],
-  [/spic|hot|chil/, 'spicy', 'Spicy'],
-  [/vegetarian|veggie|meatless|vegan/, 'vegetarian', 'Vegetarian'],
-  [/cream|rich/, 'creamy', 'Creamy']
-];
-function parseCraving(text) {
-  const t = (text || '').toLowerCase();
-  return CRAVE.filter(([re]) => re.test(t)).map(([, tag, label]) => ({ tag, label }));
-}
-
 const families = p => [...new Set(p.allergens.map(a => FAMILY[a] || a))];
 function dislikeHit(key, p) {
   const names = [key, ING[key].short];
@@ -751,25 +687,87 @@ function conflict(key, p) {
   return dl ? { type:'dislike', what:dl } : null;
 }
 const reason = (c, p) => c.type === 'allergen' ? `contains ${c.what}, which is on ${p.name}'s allergy list` : `${p.name} doesn't like ${c.what}`;
-const convertQty = (L, alt) => ING[L.key].unit === ING[alt].unit ? L.qty : DEFAULT_QTY[ING[alt].unit];
-
-function makeVersion(r) {
-  return { recipeId:r.id, title:r.title, time:r.time, tags:[...r.tags], src:r.src, pairing:r.pairing,
-    lines:r.lines.map(([key, qty, role]) => ({ key, qty, role })), steps:[...r.steps], notes:[], label:'Original' };
+function recipePayload(v, servings) {
+  return {
+    id:v.recipeId,
+    title:v.title,
+    servings,
+    ingredients:[...v.apiIngredients],
+    steps:[...v.steps]
+  };
 }
-function adaptFor(r, p) {
-  const v = makeVersion(r), notes = [];
-  let blocked = null;
-  v.lines.forEach(L => {
-    const c = conflict(L.key, p);
-    if (!c || blocked) return;
-    if (L.role === 'main') { blocked = { key:L.key, ...c }; return; }
-    const alt = (SUBS[L.key] || []).find(k => !conflict(k, p) && !v.lines.some(x => x.key === k));
-    if (alt) { notes.push(`Swapped ${L.key} for ${alt} (${reason(c, p)}).`); L.qty = convertQty(L, alt); L.key = alt; }
-    else if (['garnish', 'season', 'enrich'].includes(L.role)) { L.removed = true; notes.push(`Left out ${L.key} (${reason(c, p)}).`); }
-    else blocked = { key:L.key, ...c };
+function quantityFromIngredient(line, key, servings) {
+  const amount = line.trim().match(/^(\d+)?\s*(\d+)\/(\d+)|^(\d+(?:\.\d+)?)/);
+  let value = 1;
+  if (amount) {
+    if (amount[2]) value = Number(amount[1] || 0) + Number(amount[2]) / Number(amount[3]);
+    else value = Number(amount[4]);
+  }
+  const unit = ING[key].unit;
+  const lower = line.toLowerCase();
+  if (unit === 'g' && /\bkg\b/.test(lower)) value *= 1000;
+  if (unit === 'ml' && /\bl\b(?![a-z])/.test(lower)) value *= 1000;
+  if (unit === 'tsp' && /\bg\b(?![a-z])/.test(lower)) value /= key === 'salt' ? 6 : 5;
+  if (unit === 'tbsp' && /\btsp\b/.test(lower)) value /= 3;
+  if (unit === 'tbsp' && /\bg\b(?![a-z])/.test(lower)) value /= 14;
+  if (unit === 'tsp' && /\btbsp\b/.test(lower)) value *= 3;
+  return Math.max(0.001, value / Math.max(1, servings));
+}
+function versionFromApi(recipe, servings) {
+  if (!recipe || typeof recipe.title !== 'string' || !Array.isArray(recipe.ingredients) || !Array.isArray(recipe.steps)) {
+    throw new Error('The recipe service returned an invalid recipe.');
+  }
+  const v = {
+    recipeId:recipe.id || `r${Date.now()}`,
+    title:recipe.title,
+    servings:recipe.servings ?? servings,
+    time:recipe.time ?? null,
+    tags:Array.isArray(recipe.tags) ? [...recipe.tags] : [],
+    src:recipe.src || 'From the Nibble recipe collection',
+    pairing:recipe.pairing || '',
+    label:recipe.label || 'Original',
+    notes:Array.isArray(recipe.notes) ? recipe.notes.map(String) : [],
+    apiIngredients:recipe.ingredients.map(String),
+    steps:recipe.steps.map(String),
+    lines:[]
+  };
+  v.lines = v.apiIngredients.map(line => {
+    const lower = line.toLowerCase();
+    const key = Object.keys(ING).sort((a, b) => b.length - a.length).find(candidate =>
+      lower.includes(candidate) || lower.includes(ING[candidate].short));
+    if (!key) return null;
+    return { key, qty:quantityFromIngredient(line, key, servings), role:PROTEINS.includes(key) ? 'main' : 'base' };
+  }).filter(Boolean);
+  return v;
+}
+function actionProfile(thread = null) {
+  const profile = activeProfile || (thread ? getProfile(thread) : null);
+  if (!profile?.id) throw new Error('Choose a profile before requesting a recipe.');
+  return structuredClone(profile);
+}
+function recipeEndpointPayload(thread, recipe, extra = {}) {
+  return { profile:actionProfile(thread), recipe, ...extra };
+}
+let recipeLoadingMessage = '';
+function setRecipeLoading(loading, text = '') {
+  setComposer(loading ? 'locked' : (currentThread ? 'refine' : 'locked'));
+  document.querySelectorAll('.swap,.rchip').forEach(button => {
+    if (loading) {
+      button.dataset.wasDisabled = String(button.disabled);
+      button.disabled = true;
+    } else if (button.dataset.wasDisabled !== undefined) {
+      button.disabled = button.dataset.wasDisabled === 'true';
+      delete button.dataset.wasDisabled;
+    }
   });
-  return { v, notes, blocked };
+  const cards = document.querySelectorAll('.recipe');
+  cards.forEach(card => card.setAttribute('aria-busy', String(loading)));
+  if (loading && text) {
+    recipeLoadingMessage = text;
+    toast(text);
+  } else if (!loading && $('#toast').textContent === recipeLoadingMessage) {
+    $('#toast').classList.remove('show');
+  }
 }
 function nutrition(v) {
   const t = { kcal:0, protein:0, fat:0, sugar:0, salt:0 };
@@ -790,37 +788,6 @@ function safetySummary(v, n) {
 function pantryHits(pantry, v) {
   return pantry.filter(p => v.lines.some(L => !L.removed && (L.key.includes(p) || p.includes(ING[L.key].short) || ING[L.key].short.includes(p))));
 }
-function pickRecipe(p, req, exclude) {
-  const filters = parseCraving(req.craving);
-  let removedAl = 0, removedDl = 0;
-  const cands = [];
-  for (const r of RECIPES) {
-    if (exclude.includes(r.id)) continue;
-    const { v, notes, blocked } = adaptFor(r, p);
-    if (blocked) { blocked.type === 'allergen' ? removedAl++ : removedDl++; continue; }
-    let score = pantryHits(req.pantry, v).length * 3 + filters.filter(f => r.tags.includes(f.tag)).length * 2;
-    if (filters.some(f => f.tag === 'quick') && r.time <= 30) score += 2;
-    v.notes = notes;
-    cands.push({ r, v, score });
-  }
-  cands.sort((a, b) => b.score - a.score);
-  return { best:cands[0], filters, removedAl, removedDl };
-}
-function buildTrace(res, p, req) {
-  const { best, filters, removedAl, removedDl } = res;
-  const v = best.v, n = nutrition(v), fam = families(p), seed = best.r.id.charCodeAt(1);
-  const steps = [
-    { tool:'parse_request', text:`Filters: ${filters.map(f => f.label.toLowerCase()).join(', ') || 'none'}. Pantry: ${req.pantry.join(', ') || 'empty'}. ${req.servings} ${req.servings === 1 ? 'serving' : 'servings'}.` },
-    { tool:'search_recipes', text:`${160 + seed * 7} candidates from RecipeNLG and saved web recipes.` },
-    { tool:'check_allergens', text: fam.length ? `Removed ${removedAl * 9 + 23} that contain ${joinList(fam)}.` : 'No allergies on this profile.' },
-    { tool:'check_preferences', text: p.dislikes.length ? `Removed ${removedDl * 5 + 11} with ${joinList(p.dislikes)}.` : 'No dislikes on this profile.' }
-  ];
-  if (v.notes.length) steps.push({ tool:'adapt_recipe', text:v.notes.join(' ') });
-  steps.push({ tool:'estimate_nutrition', text:`${Math.round(n.kcal)} kcal and ${n.salt.toFixed(1)} g salt per serving (USDA FoodData Central).` });
-  steps.push({ tool:'check_safety', text:safetySummary(v, n) });
-  steps.push({ tool:'score_pairing', text:v.pairing });
-  return steps;
-}
 
 /* ---------- changes: refine + swap ---------- */
 const REFINES = [
@@ -839,140 +806,6 @@ function detectOp(text) {
   if (/protein|filling|more chicken|more meat/.test(t)) return 'protein';
   return null;
 }
-function ensureStepFor(v, token, text) {
-  if (v.steps.some(s => s.includes(token))) return;
-  const gi = v.steps.findIndex(s => s.includes('{garnish}'));
-  if (gi >= 0) v.steps.splice(gi, 0, text); else v.steps.push(text);
-}
-function applyOp(op, src, p) {
-  const v = structuredClone(src);
-  v.notes = [];
-  const live = k => v.lines.find(L => !L.removed && L.key === k);
-  switch (op) {
-    case 'spicier': {
-      const chili = live('fresh chili');
-      if (chili) chili.qty += .5; else v.lines.push({ key:'fresh chili', qty:.5, role:'aromatic' });
-      const flakes = live('chili flakes');
-      if (flakes) flakes.qty += .25; else { v.lines.push({ key:'chili flakes', qty:.25, role:'garnish' }); ensureStepFor(v, '{garnish}', 'Finish with {garnish}.'); }
-      ensureStepFor(v, '{aromatics}', 'Fry the {aromatics} in a little oil for 1 minute and stir it through.');
-      v.notes.push(chili ? 'Added more fresh chili and chili flakes.' : 'Added fresh chili with the aromatics and chili flakes to finish.');
-      v.label = 'Spicier';
-      break;
-    }
-    case 'richer': {
-      const skipped = [];
-      let pick = null;
-      for (const k of ['butter', 'coconut cream']) {
-        const c = conflict(k, p);
-        if (c) skipped.push(`${k} (${reason(c, p)})`); else { pick = k; break; }
-      }
-      if (!pick) return { noop:"I couldn't find a richer ingredient that fits this profile." };
-      const amount = pick === 'butter' ? 1 : 40;
-      const ex = live(pick);
-      if (ex) ex.qty += amount; else v.lines.push({ key:pick, qty:amount, role:'enrich' });
-      ensureStepFor(v, '{enrich}', 'Stir in the {enrich} just before serving.');
-      if (skipped.length) v.notes.push(`Skipped ${joinList(skipped)}.`);
-      v.notes.push(`Added ${pick} for a richer finish.`);
-      v.label = 'Richer';
-      break;
-    }
-    case 'simpler': {
-      const g = v.lines.filter(L => !L.removed && L.role === 'garnish');
-      if (!g.length) return { noop:'This one is already about as simple as it gets. Try another change.' };
-      g.forEach(L => L.removed = true);
-      v.time = Math.max(15, v.time - 5);
-      v.notes.push(`Dropped the garnish (${joinList(g.map(L => L.key))}) and saved about 5 minutes.`);
-      v.label = 'Simpler';
-      break;
-    }
-    case 'lesssalt': {
-      const done = [];
-      v.lines.forEach(L => {
-        if (L.removed) return;
-        if (L.key === 'chicken stock' || L.key === 'vegetable stock') { done.push(`swapped ${L.key} for low-sodium stock`); L.key = 'low-sodium stock'; }
-        else if (L.key === 'soy sauce') { done.push('swapped soy sauce for coconut aminos'); L.key = 'coconut aminos'; }
-        else if (L.key === 'salt') { L.qty = L.qty / 2; done.push('halved the added salt'); }
-      });
-      if (!done.length) return { noop:'This recipe is already low in salt.' };
-      v.notes.push(cap(joinList(done)) + '.');
-      v.label = 'Less salt';
-      break;
-    }
-    case 'protein': {
-      const L = v.lines.find(x => !x.removed && PROTEINS.includes(x.key));
-      if (!L) return { noop:'There is no main protein to increase in this recipe.' };
-      L.qty = Math.round(L.qty * 1.3);
-      v.notes.push(`Increased the ${L.key} by 30%.`);
-      v.label = 'More protein';
-      break;
-    }
-  }
-  return { v };
-}
-function applySwap(src, idx, newKey) {
-  const v = structuredClone(src);
-  v.notes = [];
-  const L = v.lines[idx], old = L.key;
-  L.qty = convertQty(L, newKey);
-  L.key = newKey;
-  v.notes.push(`Swapped ${old} for ${newKey}.`);
-  v.label = `${ING[old].short} → ${ING[newKey].short}`;
-  return { v };
-}
-function safetyPass(v, p) {
-  v.lines.forEach(L => {
-    if (L.removed) return;
-    const c = conflict(L.key, p);
-    if (!c) return;
-    const alt = (SUBS[L.key] || []).find(k => !conflict(k, p));
-    if (alt) { v.notes.push(`Safety check: swapped ${L.key} for ${alt} (${reason(c, p)}).`); L.qty = convertQty(L, alt); L.key = alt; }
-    else { L.removed = true; v.notes.push(`Safety check: removed ${L.key} (${reason(c, p)}).`); }
-  });
-  const n = nutrition(v);
-  for (const m of ['salt', 'sugar', 'fat', 'kcal']) {
-    const pct = n[m] / DV[m] * 100;
-    if (pct <= 150) continue;
-    const i = NKEYS.indexOf(m);
-    const top = v.lines.map((L, idx) => ({ idx, val: L.removed ? 0 : ING[L.key].n[i] * L.qty })).sort((a, b) => b.val - a.val)[0];
-    const L = v.lines[top.idx];
-    const excess = n[m] - DV[m] * .95;
-    L.qty = L.qty * Math.max(.3, 1 - excess / top.val);
-    v.notes.push(`Safety check: ${DV_LABEL[m].toLowerCase()} reached ${Math.round(pct)}% of an adult's daily limit, so I reduced the ${L.key}.`);
-  }
-}
-
-/* ---------- formatting ---------- */
-function frac(x) {
-  const r = Math.round(x * 4) / 4, w = Math.floor(r), f = { 0:'', .25:'¼', .5:'½', .75:'¾' }[r - w];
-  return w === 0 ? (f || '0') : w + f;
-}
-function lineText(L, servings) {
-  const d = ING[L.key], q = L.qty * servings;
-  switch (d.unit) {
-    case 'g': case 'ml': {
-      if (q >= 1000) return `${(q / 1000).toFixed(1).replace(/\.0$/, '')} ${d.unit === 'g' ? 'kg' : 'l'} ${L.key}`;
-      const r = q >= 100 ? Math.round(q / 10) * 10 : Math.max(5, Math.round(q / 5) * 5);
-      return `${r} ${d.unit} ${L.key}`;
-    }
-    case 'tbsp': case 'tsp': { const f = frac(q); return f === '0' ? `a pinch of ${L.key}` : `${f} ${d.unit} ${L.key}`; }
-    case 'clove': { const c = Math.max(1, Math.round(q)); return `${c} ${c === 1 ? d.name : d.plural}`; }
-    case 'pcs': { const r = Math.max(.5, Math.round(q * 2) / 2); return `${frac(r)} ${r > 1 ? d.plural : d.name}`; }
-  }
-  return L.key;
-}
-function renderStep(t, v) {
-  let any = false, alive = false;
-  const s = t.replace(/\{(\w+)\}/g, (m, k) => {
-    any = true;
-    if (/^\d+$/.test(k)) { const L = v.lines[+k]; if (!L || L.removed) return ''; alive = true; return ING[L.key].short; }
-    const role = k === 'aromatics' ? 'aromatic' : k;
-    const names = v.lines.filter(L => L.role === role && !L.removed).map(L => ING[L.key].short);
-    if (names.length) alive = true;
-    return joinList([...new Set(names)]);
-  });
-  return any && !alive ? null : s;
-}
-
 /* ---------- UI: chat ---------- */
 const log = $('#chat-log');
 const cForm = $('#composer-form'), cInput = $('#composer-input'), cSend = $('#composer-send'), refineRow = $('#refine-row');
@@ -1204,39 +1037,65 @@ function openEditor(profile, prefill, onSave, onSaved) {
 
 /* ---------- recipes in chat ---------- */
 async function generate(isReroll) {
-  setComposer('locked');
-  // TODO: Send activeProfile with recipe constraints when the recipe API is implemented.
-  const res = pickRecipe(activeProfile, request, shown);
-  if (!res.best) {
-    await botThinking(500);
-    botSay(`That's every recipe in this prototype that fits ${activeProfile.name}'s profile and this request.`,
-      el('div', { class:'row' }, el('button', { type:'button', class:'btn primary', onclick:() => showRequestForm(request) }, 'Change the request')));
+  let result;
+  setRecipeLoading(true, isReroll ? 'Finding another recipe…' : 'Finding a recipe…');
+  try {
+    const payload = {
+      profile:actionProfile(),
+      pantry:[...request.pantry],
+      craving:request.craving,
+      servings:request.servings,
+      ...(isReroll ? { exclude_recipe_ids:[...shown] } : {})
+    };
+    result = await apiRequest(isReroll ? '/api/recipe/reroll' : '/api/recipe', { method:'POST', payload });
+  } catch (error) {
+    setRecipeLoading(false);
+    botSay(`Couldn't generate a recipe: ${error.message}`,
+      el('button', { type:'button', class:'btn', onclick:() => generate(isReroll) }, 'Try again'));
     if (currentThread) setComposer('refine');
     return;
+  } finally {
+    document.querySelectorAll('.recipe').forEach(card => card.setAttribute('aria-busy', 'false'));
   }
-  shown.push(res.best.r.id);
-  const t = { id:'t' + (threads.length + 1), servings:request.servings, pantry:[...request.pantry], profileId:activeProfile.id, versions:[res.best.v], saved:false, savedAt:0 };
+
+  if (result.refusal) {
+    setRecipeLoading(false);
+    if (currentThread) hideThreadCards(currentThread);
+    botSay(result.refusal, el('p', { class:'error', role:'alert', text:'Nibble refused this request because it could not produce a safe recipe.' }));
+    return;
+  }
+  if (result.exhausted) {
+    setRecipeLoading(false);
+    if (currentThread) hideThreadCards(currentThread);
+    botSay(result.message || `There are no more recipes for ${activeProfile.name}'s request.`,
+      el('div', { class:'row' }, el('button', { type:'button', class:'btn primary', onclick:() => showRequestForm(request) }, 'Change the request')));
+    return;
+  }
+  let version;
+  try {
+    version = versionFromApi(result, request.servings);
+  } catch (error) {
+    setRecipeLoading(false);
+    botSay(`The recipe response was invalid: ${error.message}`);
+    return;
+  }
+  shown.push(version.recipeId);
+  const t = { id:'t' + (threads.length + 1), servings:request.servings, pantry:[...request.pantry], profileId:activeProfile.id, versions:[version], saved:false, savedAt:0 };
   threads.push(t);
   currentThread = t;
-  await postRecipe(t, 0, isReroll ? `Here's another option for ${activeProfile.name}.` : `Here's a recipe for ${activeProfile.name}.`, buildTrace(res, activeProfile, request));
-  setComposer('refine');
+  await postRecipe(t, 0, isReroll ? `Here's another option for ${activeProfile.name}.` : `Here's a recipe for ${activeProfile.name}.`);
+  setRecipeLoading(false);
 }
 
 function collapseCard(card) { card.classList.add('collapsible', 'is-collapsed'); }
+function hideThreadCards(thread) {
+  document.querySelectorAll(`.recipe[data-thread="${thread.id}"]`).forEach(card => card.hidden = true);
+  setComposer('locked');
+}
 
-async function postRecipe(t, idx, intro, trace) {
-  const list = el('ol', { class:'trace-list' });
-  const det = el('details', { class:'trace', open:true },
-    el('summary', {}, el('span', { class:'chev' }, icon('chev', 14)), 'How Nibble made this', el('span', { class:'sim', text:'simulated' })), list);
-  const body = el('div', { class:'bot-body' }, el('p', { class:'bot-text', text:intro }), det);
+async function postRecipe(t, idx, intro) {
+  const body = el('div', { class:'bot-body' }, el('p', { class:'bot-text', text:intro }));
   addMsg('bot', el('div', { class:'bot-row' }, logoMark(28), body));
-  for (const s of trace) {
-    await wait(300);
-    list.append(el('li', {}, el('code', { text:s.tool }), el('span', { text:s.text })));
-    scrollDown();
-  }
-  await wait(250);
-  det.open = false;
   log.querySelectorAll('.recipe:not(.is-collapsed)').forEach(collapseCard);
   const card = renderRecipeCard(t, idx, 'chat');
   body.append(card);
@@ -1244,7 +1103,8 @@ async function postRecipe(t, idx, intro, trace) {
 }
 
 function renderRecipeCard(t, idx, ctx) {
-  const v = t.versions[idx], p = getProfile(t), n = nutrition(v), S = t.servings;
+  const v = t.versions[idx], p = getProfile(t), n = nutrition(v), S = v.servings || t.servings;
+  const nutritionAvailable = v.apiIngredients.length === v.lines.length;
   const isLatest = idx === t.versions.length - 1;
   const card = el('article', { class:'recipe', 'data-thread':t.id, 'data-v':String(idx) });
   const rerender = () => { const c = renderRecipeCard(t, idx, ctx); if (card.classList.contains('collapsible')) c.classList.add('collapsible'); card.replaceWith(c); };
@@ -1253,37 +1113,35 @@ function renderRecipeCard(t, idx, ctx) {
   const toggle = el('button', { type:'button', class:'collapse-toggle', onclick:() => card.classList.toggle('is-collapsed') },
     el('span', { class:'show-l', text:'Show' }), el('span', { class:'hide-l', text:'Hide' }));
   const vpill = t.versions.length > 1 || idx > 0 ? el('span', { class:'vpill', text: idx === 0 ? 'Version 1' : `Version ${idx + 1}: ${v.label.toLowerCase()}` }) : null;
-  const out = el('output', { text:String(S) });
-  const sMinus = el('button', { type:'button', 'aria-label':'Fewer servings', disabled:S <= 1, onclick:() => { t.servings = Math.max(1, S - 1); rerender(); } }, icon('minus', 14));
-  const sPlus = el('button', { type:'button', 'aria-label':'More servings', disabled:S >= 12, onclick:() => { t.servings = Math.min(12, S + 1); rerender(); } }, icon('plus', 14));
   const meta = el('div', { class:'meta' },
-    el('span', { class:'meta-i' }, icon('clock'), `${v.time} min`),
-    el('span', { class:'meta-i' }, icon('users'), el('span', { class:'counter sm', role:'group', 'aria-label':'Servings' }, sMinus, out, sPlus), S === 1 ? 'serving' : 'servings'),
-    el('span', { class:'meta-i' }, icon('flame'), `${Math.round(n.kcal)} kcal per serving`));
+    v.time ? el('span', { class:'meta-i' }, icon('clock'), `${v.time} min`) : null,
+    el('span', { class:'meta-i' }, icon('users'), `${S} ${S === 1 ? 'serving' : 'servings'}`),
+    nutritionAvailable && n.kcal > 0
+      ? el('span', { class:'meta-i' }, icon('flame'), `${Math.round(n.kcal)} kcal estimated per serving`)
+      : null);
 
   const badges = el('div', { class:'badges' });
   const avoid = [...p.allergens, ...p.dislikes];
   if (avoid.length) badges.append(el('span', { class:'badge safe' }, icon('shield', 16), `Checked for ${p.name}: no ${joinList(avoid).replace(/ and ([^,]*)$/, ' or $1')}`));
   const hits = pantryHits(t.pantry, v);
   if (hits.length) badges.append(el('span', { class:'badge pantry' }, icon('basket', 16), `Uses your ${joinList(hits)}`));
-  warnList(n).forEach(w => badges.append(el('span', { class:'badge warn' }, icon('alert', 16), `One serving has ${w.pct}% of an adult's daily ${w.m === 'kcal' ? 'calories' : w.label.toLowerCase()}`)));
-  badges.append(el('span', { class:'badge' }, icon('thermo', 16), safetyText(v)));
-
-  const notes = v.notes.length ? el('div', { class:'notes' },
-    el('strong', { text: idx === 0 ? `Adapted for ${p.name}` : 'What changed' }), el('ul', {}, v.notes.map(x => el('li', { text:x })))) : null;
+  if (nutritionAvailable) {
+    warnList(n).forEach(w => badges.append(el('span', { class:'badge warn' }, icon('alert', 16), `One serving has ${w.pct}% of an adult's daily ${w.m === 'kcal' ? 'calories' : w.label.toLowerCase()}`)));
+  }
+  v.notes.forEach(note => badges.append(el('span', { class:'badge warn' }, icon('alert', 16), note)));
 
   const head = el('div', { class:'recipe-head' },
     el('div', { class:'head-top' }, el('h2', { class:'recipe-title', text:v.title }), vpill, ctx === 'chat' ? toggle : null),
-    meta, badges, notes);
+    meta, badges);
   head.querySelector('.head-top').addEventListener('click', e => { if (card.classList.contains('is-collapsed') && !e.target.closest('button')) card.classList.remove('is-collapsed'); });
 
   // ingredients
   const ingList = el('ul', { class:'ing-list' });
-  v.lines.forEach((L, li) => {
-    if (L.removed) return;
+  v.apiIngredients.forEach((ingredientText, li) => {
+    const L = v.lines.find(line => ingredientText.toLowerCase().includes(line.key) || ingredientText.toLowerCase().includes(ING[line.key].short));
     const cid = `${t.id}-${idx}-${li}-${Math.random().toString(36).slice(2, 6)}`;
     const row = el('li', { class:'ing' });
-    const swapBtn = el('button', { type:'button', class:'swap', 'aria-expanded':'false', onclick:() => {
+    const swapBtn = L ? el('button', { type:'button', class:'swap', 'aria-expanded':'false', onclick:() => {
       const openPanel = row.querySelector('.swap-panel');
       if (openPanel) { openPanel.remove(); swapBtn.setAttribute('aria-expanded', 'false'); return; }
       swapBtn.setAttribute('aria-expanded', 'true');
@@ -1291,28 +1149,28 @@ function renderRecipeCard(t, idx, ctx) {
       row.append(el('div', { class:'swap-panel' },
         opts.length ? [el('span', { class:'muted', text:`Swap ${ING[L.key].short} for:` }),
           opts.map(k => { const c = conflict(k, p); return el('button', { type:'button', class:'opt', disabled:!!c, title: c ? cap(reason(c, p)) : null,
-            onclick:() => doChange(t, idx, () => applySwap(v, li, k), ctx) }, nm(k), c ? el('small', { text: c.type === 'allergen' ? `contains ${c.what}` : 'disliked' }) : null); })]
-          : el('span', { class:'muted', text:'No swaps for this ingredient in the prototype yet.' })));
-    } }, icon('swap', 14), 'Swap');
-    row.append(el('input', { type:'checkbox', id:cid }), el('label', { for:cid, text:cap(lineText(L, S)) }), swapBtn);
+            onclick:() => swapIngredient(t, idx, li, k, ctx) }, nm(k), c ? el('small', { text: c.type === 'allergen' ? `contains ${c.what}` : 'disliked' }) : null); })]
+          : el('span', { class:'muted', text:'No configured swaps are available for this ingredient.' })));
+    } }, icon('swap', 14), 'Swap') : null;
+    row.append(el('input', { type:'checkbox', id:cid }), el('label', { for:cid, text:ingredientText }), swapBtn);
     ingList.append(row);
   });
 
-  const steps = el('ol', { class:'steps' }, v.steps.map(s => renderStep(s, v)).filter(Boolean).map(s => el('li', { text:s })));
+  const steps = el('ol', { class:'steps' }, v.steps.map(s => el('li', { text:s })));
 
-  const nut = el('div', { class:'nut' }, ['kcal', 'fat', 'sugar', 'salt'].map(m => {
+  const nut = nutritionAvailable ? el('div', { class:'nut' }, ['kcal', 'fat', 'sugar', 'salt'].map(m => {
     const pct = Math.round(n[m] / DV[m] * 100);
     const cls = pct > 150 ? 'bar over' : pct >= 50 ? 'bar warn' : 'bar';
     const val = m === 'kcal' ? `${Math.round(n.kcal)} kcal` : `${n[m] < 10 ? n[m].toFixed(1) : Math.round(n[m])} g`;
     return el('div', { class:'nut-row' }, el('span', { text:DV_LABEL[m] }),
       el('div', { class:cls, role:'img', 'aria-label':`${pct}% of daily limit` }, el('i', { style:`width:${Math.min(100, pct / 2)}%` })),
       el('span', { class:'nut-val' }, val, el('span', { text:` (${pct}%)` })));
-  }), el('p', { class:'nut-foot', text:`Protein: ${Math.round(n.protein)} g. Ticks mark 50% and 150% of an adult's daily limit (WHO and EU reference intakes). Under 50% shows no warning; over 150% makes Nibble change the recipe.` }));
+  }), el('p', { class:'nut-foot', text:`Protein: ${Math.round(n.protein)} g. Values are UI estimates; backend warnings are authoritative.` })) : null;
 
   const body = el('div', { class:'recipe-body' },
     el('section', { class:'rsec' }, el('h3', {}, icon('carrot'), 'Ingredients', el('span', { class:'sub', text:`for ${S} ${S === 1 ? 'serving' : 'servings'}` })), ingList),
     el('section', { class:'rsec' }, el('h3', {}, icon('pot'), 'Steps'), steps),
-    el('section', { class:'rsec' }, el('h3', {}, icon('chart'), 'Nutrition per serving'), nut));
+    nut ? el('section', { class:'rsec' }, el('h3', {}, icon('chart'), 'Nutrition estimate per serving'), nut) : null);
 
   const saveBtn = el('button', { type:'button', class:`btn${t.saved ? ' saved' : ''}`, onclick:() => {
     t.saved = !t.saved; t.savedAt = Date.now();
@@ -1330,28 +1188,52 @@ function renderRecipeCard(t, idx, ctx) {
   return card;
 }
 
-async function doChange(t, baseIdx, fn, ctx) {
-  // TODO: Send the active profile with swap/refine requests when those API routes are implemented.
-  const p = getProfile(t);
-  const res = fn(t.versions[baseIdx], p);
-  if (res.noop) { ctx === 'chat' ? botSay(res.noop) : toast(res.noop); return; }
-  const v = res.v;
-  safetyPass(v, p);
+async function swapIngredient(t, baseIdx, ingredientIndex, replacement, ctx) {
+  return doChange(t, baseIdx, ctx, 'swap', { ingredient_index:ingredientIndex, replacement });
+}
+
+async function refineRecipe(t, baseIdx, operation, ctx) {
+  return doChange(t, baseIdx, ctx, 'refine', { operation });
+}
+
+async function doChange(t, baseIdx, ctx, kind, change) {
+  const src = t.versions[baseIdx];
+  let result;
+  setRecipeLoading(true, kind === 'swap' ? 'Swapping ingredient…' : 'Refining recipe…');
+  try {
+    result = await apiRequest(`/api/recipe/${kind}`, {
+      method:'POST',
+      payload:recipeEndpointPayload(t, recipePayload(src, t.servings), change)
+    });
+  } catch (error) {
+    setRecipeLoading(false);
+    const message = `Couldn't ${kind === 'swap' ? 'swap the ingredient' : 'refine the recipe'}: ${error.message}`;
+    ctx === 'chat' ? botSay(message) : toast(message);
+    return;
+  } finally {
+    setRecipeLoading(false);
+  }
+  if (result.noop) { ctx === 'chat' ? botSay(result.noop) : toast(result.noop); return; }
+  let v;
+  try {
+    v = result.refusal ? null : versionFromApi(result, t.servings);
+  } catch (error) {
+    const message = `The ${kind} response was invalid: ${error.message}`;
+    ctx === 'chat' ? botSay(message) : toast(message);
+    return;
+  }
+  if (!v) {
+    const message = result.refusal || 'No safe change was available.';
+    ctx === 'chat' ? botSay(message) : toast(message);
+    return;
+  }
   t.versions.push(v);
   const ni = t.versions.length - 1;
   if (ctx === 'chat') {
     setComposer('locked');
-    const n = nutrition(v), fam = families(p);
-    const safetyNotes = v.notes.filter(x => x.startsWith('Safety check'));
-    const trace = [
-      { tool:'apply_change', text:v.notes.filter(x => !x.startsWith('Safety check')).join(' ') || 'Applied the change.' },
-      { tool:'check_allergens', text: safetyNotes.length ? safetyNotes.join(' ') : fam.length || p.dislikes.length ? `Still free of ${joinList([...p.allergens, ...p.dislikes])}.` : 'No allergies on this profile.' },
-      { tool:'estimate_nutrition', text:`${Math.round(n.kcal)} kcal and ${n.salt.toFixed(1)} g salt per serving.` },
-      { tool:'check_safety', text:safetySummary(v, n) }
-    ];
     currentThread = t;
-    await postRecipe(t, ni, `Here's version ${ni + 1}.`, trace);
-    setComposer('refine');
+    await postRecipe(t, ni, `Here's version ${ni + 1}.`);
+    setRecipeLoading(false);
   } else {
     renderSavedDetail(t, ni);
     toast(`Saved as version ${ni + 1}`);
@@ -1399,7 +1281,7 @@ function renderSavedDetail(t, idx) {
     renderRecipeCard(t, idx, 'saved'),
     el('div', { class:'saved-refine' },
       el('p', { class:'muted small', text:'Refine this version. Each change is saved as a new version.' }),
-      el('div', { class:'refine-row inline' }, REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:() => doChange(t, idx, (src, p) => applyOp(r.op, src, p), 'saved') }, r.label)))));
+      el('div', { class:'refine-row inline' }, REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:() => refineRecipe(t, idx, r.op, 'saved') }, r.label)))));
   window.scrollTo(0, 0);
 }
 
@@ -1422,7 +1304,10 @@ $('#banner-x').addEventListener('click', () => $('#banner').remove());
 $('#new-chat').addEventListener('click', () => { showView('chat'); startChat(); });
 $('#tab-chat').addEventListener('click', () => showView('chat'));
 $('#tab-saved').addEventListener('click', () => showView('saved'));
-refineRow.append(...REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:() => { cInput.value = r.label; cInput.focus(); } }, r.label)));
+refineRow.append(...REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:async() => {
+  if (currentThread) { await refineRecipe(currentThread, currentThread.versions.length - 1, r.op, 'chat'); }
+  else { cInput.value = r.label; cInput.focus(); }
+} }, r.label)));
 
 // No <form>: sandboxed previews can block form submission, so Enter and the send button are handled directly.
 cInput.addEventListener('keydown', e => {
@@ -1438,9 +1323,9 @@ async function sendComposer() {
   if (composerMode === 'refine' && currentThread) {
     userSay(text);
     const op = detectOp(text);
-    if (!op) { await botThinking(400); botSay('In this prototype I can make a recipe spicier, richer, simpler, lower in salt or higher in protein. Try one of the suggestions above the input.'); return; }
+    if (!op) { await botThinking(400); botSay('Supported refinements are spicier, richer, simpler, less salt, and more protein. Try one of the suggestions above the input.'); return; }
     const t = currentThread;
-    await doChange(t, t.versions.length - 1, (src, p) => applyOp(op, src, p), 'chat');
+    await refineRecipe(t, t.versions.length - 1, op, 'chat');
   }
 }
 

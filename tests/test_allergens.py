@@ -3,8 +3,12 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from recipe_eval.allergens import allergens_in_line as f  # noqa: E402
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from recipe_eval.allergens import allergens_in_line  # noqa: E402
 from recipe_eval.allergens import normalize_allergen  # noqa: E402
 
 CASES = {
@@ -69,19 +73,19 @@ CASES = {
     "Grease a loaf pan.": set(),
 }
 
-bad = 0
-for text, want in CASES.items():
-    got = f(text)
-    if got != want:
-        bad += 1
-        print("MISMATCH", repr(text), "got", sorted(got), "want", sorted(want))
+@pytest.mark.parametrize(("text", "expected"), CASES.items())
+def test_allergens_in_line(text: str, expected: set[str]) -> None:
+    assert allergens_in_line(text) == expected
 
-# every official EU family name resolves to its code
-fam = json.load(open(Path(__file__).resolve().parent.parent / "data" / "allergen_families.json", encoding="utf8"))["families"]
-assert len(fam) == 14
-for code, info in fam.items():
-    if normalize_allergen(info["eu_name"]) != code:
-        bad += 1
-        print("MISMATCH eu_name", info["eu_name"])
-print("cases", len(CASES), "bad", bad)
-sys.exit(1 if bad else 0)
+
+def test_official_eu_family_names_resolve_to_codes() -> None:
+    families_path = PROJECT_ROOT / "data" / "allergen_families.json"
+    families = json.loads(families_path.read_text(encoding="utf8"))["families"]
+
+    assert len(families) == 14
+    for code, info in families.items():
+        assert normalize_allergen(info["eu_name"]) == code
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

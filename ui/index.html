@@ -274,7 +274,7 @@ dialog::backdrop{background:rgba(10,20,14,.45)}
   </header>
 
   <div class="banner" id="banner">
-    <p>Profiles sync with the local backend when available. Recipe generation and agent steps are still simulated in your browser.</p>
+    <p>Profiles and recipe actions use the local backend when available, with a browser-only fallback for endpoints that are not implemented yet.</p>
     <button class="chip-x" id="banner-x" type="button" aria-label="Dismiss"></button>
   </div>
 
@@ -362,6 +362,10 @@ const joinList = a => { a = a.filter(Boolean); return a.length < 2 ? (a[0] || ''
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 class BackendUnavailableError extends Error {}
+class EndpointUnavailableError extends BackendUnavailableError {}
+class ApiResponseError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
 async function apiRequest(path, { method = 'GET', payload } = {}) {
   let response;
   try {
@@ -380,7 +384,9 @@ async function apiRequest(path, { method = 'GET', payload } = {}) {
     throw new Error('The profile service returned invalid JSON.');
   }
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Profile request failed (${response.status}).`);
+    const message = data?.error?.message || `API request failed (${response.status}).`;
+    if ([404, 405, 501].includes(response.status)) throw new EndpointUnavailableError(message);
+    throw new ApiResponseError(message, response.status);
   }
   return data;
 }
@@ -756,6 +762,107 @@ const convertQty = (L, alt) => ING[L.key].unit === ING[alt].unit ? L.qty : DEFAU
 function makeVersion(r) {
   return { recipeId:r.id, title:r.title, time:r.time, tags:[...r.tags], src:r.src, pairing:r.pairing,
     lines:r.lines.map(([key, qty, role]) => ({ key, qty, role })), steps:[...r.steps], notes:[], label:'Original' };
+}
+function renderedIngredients(v, servings) {
+  return v.lines.filter(L => !L.removed).map(L => cap(lineText(L, servings)));
+}
+function renderedSteps(v) {
+  return v.steps.map(step => renderStep(step, v)).filter(Boolean);
+}
+function recipePayload(v, servings) {
+  return {
+    id:v.recipeId,
+    title:v.title,
+    servings,
+    ingredients:v.apiIngredients ? [...v.apiIngredients] : renderedIngredients(v, servings),
+    steps:v.apiSteps ? [...v.apiSteps] : renderedSteps(v)
+  };
+}
+function quantityFromIngredient(line, key, servings) {
+  const amount = line.trim().match(/^(\d+)?\s*(\d+)\/(\d+)|^(\d+(?:\.\d+)?)/);
+  let value = 1;
+  if (amount) {
+    if (amount[2]) value = Number(amount[1] || 0) + Number(amount[2]) / Number(amount[3]);
+    else value = Number(amount[4]);
+  }
+  const unit = ING[key].unit;
+  const lower = line.toLowerCase();
+  if (unit === 'g' && /\bkg\b/.test(lower)) value *= 1000;
+  if (unit === 'ml' && /\bl\b(?![a-z])/.test(lower)) value *= 1000;
+  if (unit === 'tsp' && /\bg\b(?![a-z])/.test(lower)) value /= key === 'salt' ? 6 : 5;
+  if (unit === 'tbsp' && /\btsp\b/.test(lower)) value /= 3;
+  if (unit === 'tbsp' && /\bg\b(?![a-z])/.test(lower)) value /= 14;
+  if (unit === 'tsp' && /\btbsp\b/.test(lower)) value *= 3;
+  return Math.max(0.001, value / Math.max(1, servings));
+}
+function versionFromApi(recipe, fallback, servings) {
+  if (recipe.refusal) return null;
+  if (!recipe || typeof recipe.title !== 'string' || !Array.isArray(recipe.ingredients) || !Array.isArray(recipe.steps)) {
+    throw new Error('The recipe service returned an invalid recipe.');
+  }
+  const v = structuredClone(fallback);
+  const known = recipe.id && RECIPES.find(candidate => candidate.id === recipe.id);
+  v.recipeId = recipe.id || fallback.recipeId;
+  v.title = recipe.title;
+  v.time = recipe.time ?? fallback.time ?? null;
+  v.tags = Array.isArray(recipe.tags) ? [...recipe.tags] : [...(fallback.tags || [])];
+  v.src = recipe.src ?? fallback.src ?? 'API response';
+  v.pairing = recipe.pairing ?? fallback.pairing ?? '';
+  v.label = recipe.label || fallback.label || 'Original';
+  v.notes = Array.isArray(recipe.notes) ? [...recipe.notes] : [...(fallback.notes || [])];
+  v.apiIngredients = recipe.ingredients.map(String);
+  v.apiSteps = recipe.steps.map(String);
+  v.steps = [...v.apiSteps];
+
+  if (known) {
+    const base = makeVersion(known);
+    const matches = recipe.ingredients.map(line => {
+      const lower = line.toLowerCase();
+      const match = base.lines.find(item => lower.includes(item.key) || lower.includes(ING[item.key].short));
+      return match ? { ...match, qty:quantityFromIngredient(line, match.key, servings) } : null;
+    });
+    v.lines = matches.filter(Boolean);
+  } else {
+    v.lines = recipe.ingredients.map(line => {
+      const lower = line.toLowerCase();
+      const key = Object.keys(ING).sort((a, b) => b.length - a.length).find(candidate =>
+        lower.includes(candidate) || lower.includes(ING[candidate].short));
+      if (!key) return null;
+      return { key, qty:quantityFromIngredient(line, key, servings), role:PROTEINS.includes(key) ? 'main' : 'base' };
+    }).filter(Boolean);
+  }
+  if (!v.lines.length) v.lines = structuredClone(fallback.lines);
+  return v;
+}
+function actionProfile(thread = null) {
+  const profile = activeProfile || (thread ? getProfile(thread) : null);
+  if (!profile?.id) throw new Error('Choose a profile before requesting a recipe.');
+  return structuredClone(profile);
+}
+function recipeEndpointPayload(thread, recipe, extra = {}) {
+  return { profile:actionProfile(thread), recipe, ...extra };
+}
+function endpointFallback(error, action) {
+  if (error instanceof BackendUnavailableError) {
+    toast(`${action} is unavailable. Using the local prototype instead.`);
+    return true;
+  }
+  return false;
+}
+function setRecipeLoading(loading, text = '') {
+  setComposer(loading ? 'locked' : (currentThread ? 'refine' : 'locked'));
+  document.querySelectorAll('.swap,.rchip').forEach(button => {
+    if (loading) {
+      button.dataset.wasDisabled = String(button.disabled);
+      button.disabled = true;
+    } else if (button.dataset.wasDisabled !== undefined) {
+      button.disabled = button.dataset.wasDisabled === 'true';
+      delete button.dataset.wasDisabled;
+    }
+  });
+  const cards = document.querySelectorAll('.recipe');
+  cards.forEach(card => card.setAttribute('aria-busy', String(loading)));
+  if (loading && text) toast(text);
 }
 function adaptFor(r, p) {
   const v = makeVersion(r), notes = [];
@@ -1204,30 +1311,72 @@ function openEditor(profile, prefill, onSave, onSaved) {
 
 /* ---------- recipes in chat ---------- */
 async function generate(isReroll) {
-  setComposer('locked');
-  // TODO: Send activeProfile with recipe constraints when the recipe API is implemented.
-  const res = pickRecipe(activeProfile, request, shown);
-  if (!res.best) {
+  const local = pickRecipe(activeProfile, request, shown);
+  let version = local.best?.v || null;
+  let trace = local.best ? buildTrace(local, activeProfile, request) : [];
+  let exhausted = false;
+  let refusal = null;
+  let usedApi = false;
+  setRecipeLoading(true, isReroll ? 'Finding another recipe…' : 'Finding a recipe…');
+  try {
+    const payload = {
+      profile:actionProfile(),
+      pantry:[...request.pantry],
+      craving:request.craving,
+      servings:request.servings,
+      ...(isReroll ? { exclude_recipe_ids:[...shown] } : {})
+    };
+    const result = await apiRequest(isReroll ? '/api/recipe/reroll' : '/api/recipe', { method:'POST', payload });
+    exhausted = result.exhausted === true;
+    refusal = result.refusal || null;
+    if (!exhausted && !refusal) {
+      version = versionFromApi(result, version || makeVersion(RECIPES[0]), request.servings);
+      trace = [
+        { tool:'parse_request', text:`Pantry: ${request.pantry.join(', ') || 'empty'}. ${request.servings} servings.` },
+        { tool:'generate_recipe', text:`Generated a recipe with the ${activeProfile.name} profile context.` },
+        { tool:'check_safety', text:safetySummary(version, nutrition(version)) }
+      ];
+      usedApi = true;
+    }
+  } catch (error) {
+    if (!endpointFallback(error, isReroll ? 'Reroll' : 'Recipe generation')) {
+      setRecipeLoading(false);
+      botSay(`Couldn't generate a recipe: ${error.message}`,
+        el('button', { type:'button', class:'btn', onclick:() => generate(isReroll) }, 'Try again'));
+      if (currentThread) setComposer('refine');
+      return;
+    }
+  } finally {
+    document.querySelectorAll('.recipe').forEach(card => card.setAttribute('aria-busy', 'false'));
+  }
+
+  if (refusal) {
+    setRecipeLoading(false);
+    botSay(refusal);
+    return;
+  }
+  if (exhausted || !version) {
+    setRecipeLoading(false);
     await botThinking(500);
     botSay(`That's every recipe in this prototype that fits ${activeProfile.name}'s profile and this request.`,
       el('div', { class:'row' }, el('button', { type:'button', class:'btn primary', onclick:() => showRequestForm(request) }, 'Change the request')));
     if (currentThread) setComposer('refine');
     return;
   }
-  shown.push(res.best.r.id);
-  const t = { id:'t' + (threads.length + 1), servings:request.servings, pantry:[...request.pantry], profileId:activeProfile.id, versions:[res.best.v], saved:false, savedAt:0 };
+  shown.push(version.recipeId);
+  const t = { id:'t' + (threads.length + 1), servings:request.servings, pantry:[...request.pantry], profileId:activeProfile.id, versions:[version], saved:false, savedAt:0 };
   threads.push(t);
   currentThread = t;
-  await postRecipe(t, 0, isReroll ? `Here's another option for ${activeProfile.name}.` : `Here's a recipe for ${activeProfile.name}.`, buildTrace(res, activeProfile, request));
-  setComposer('refine');
+  await postRecipe(t, 0, isReroll ? `Here's another option for ${activeProfile.name}.` : `Here's a recipe for ${activeProfile.name}.`, trace, usedApi ? 'api' : 'simulated');
+  setRecipeLoading(false);
 }
 
 function collapseCard(card) { card.classList.add('collapsible', 'is-collapsed'); }
 
-async function postRecipe(t, idx, intro, trace) {
+async function postRecipe(t, idx, intro, trace, source = 'simulated') {
   const list = el('ol', { class:'trace-list' });
   const det = el('details', { class:'trace', open:true },
-    el('summary', {}, el('span', { class:'chev' }, icon('chev', 14)), 'How Nibble made this', el('span', { class:'sim', text:'simulated' })), list);
+    el('summary', {}, el('span', { class:'chev' }, icon('chev', 14)), 'How Nibble made this', el('span', { class:'sim', text:source })), list);
   const body = el('div', { class:'bot-body' }, el('p', { class:'bot-text', text:intro }), det);
   addMsg('bot', el('div', { class:'bot-row' }, logoMark(28), body));
   for (const s of trace) {
@@ -1291,10 +1440,11 @@ function renderRecipeCard(t, idx, ctx) {
       row.append(el('div', { class:'swap-panel' },
         opts.length ? [el('span', { class:'muted', text:`Swap ${ING[L.key].short} for:` }),
           opts.map(k => { const c = conflict(k, p); return el('button', { type:'button', class:'opt', disabled:!!c, title: c ? cap(reason(c, p)) : null,
-            onclick:() => doChange(t, idx, () => applySwap(v, li, k), ctx) }, nm(k), c ? el('small', { text: c.type === 'allergen' ? `contains ${c.what}` : 'disliked' }) : null); })]
+            onclick:() => swapIngredient(t, idx, li, k, ctx) }, nm(k), c ? el('small', { text: c.type === 'allergen' ? `contains ${c.what}` : 'disliked' }) : null); })]
           : el('span', { class:'muted', text:'No swaps for this ingredient in the prototype yet.' })));
     } }, icon('swap', 14), 'Swap');
-    row.append(el('input', { type:'checkbox', id:cid }), el('label', { for:cid, text:cap(lineText(L, S)) }), swapBtn);
+    const ingredientText = v.apiIngredients?.[li] || cap(lineText(L, S));
+    row.append(el('input', { type:'checkbox', id:cid }), el('label', { for:cid, text:ingredientText }), swapBtn);
     ingList.append(row);
   });
 
@@ -1330,12 +1480,49 @@ function renderRecipeCard(t, idx, ctx) {
   return card;
 }
 
-async function doChange(t, baseIdx, fn, ctx) {
-  // TODO: Send the active profile with swap/refine requests when those API routes are implemented.
+async function swapIngredient(t, baseIdx, ingredientIndex, replacement, ctx) {
+  return doChange(t, baseIdx, ctx, 'swap', { ingredient_index:ingredientIndex, replacement },
+    (src) => applySwap(src, ingredientIndex, replacement));
+}
+
+async function refineRecipe(t, baseIdx, operation, ctx) {
+  return doChange(t, baseIdx, ctx, 'refine', { operation },
+    (src, profile) => applyOp(operation, src, profile));
+}
+
+async function doChange(t, baseIdx, ctx, kind, change, localTransform) {
   const p = getProfile(t);
-  const res = fn(t.versions[baseIdx], p);
-  if (res.noop) { ctx === 'chat' ? botSay(res.noop) : toast(res.noop); return; }
-  const v = res.v;
+  const src = t.versions[baseIdx];
+  const local = localTransform(src, p);
+  if (local.v) {
+    delete local.v.apiIngredients;
+    delete local.v.apiSteps;
+  }
+  let result = local, usedApi = false;
+  setRecipeLoading(true, kind === 'swap' ? 'Swapping ingredient…' : 'Refining recipe…');
+  try {
+    const response = await apiRequest(`/api/recipe/${kind}`, {
+      method:'POST',
+      payload:recipeEndpointPayload(t, recipePayload(src, t.servings), change)
+    });
+    if (response.noop) result = { noop:response.noop };
+    else {
+      const v = versionFromApi(response, local.v || src, t.servings);
+      result = v ? { v } : { noop:response.refusal || 'No safe change was available.' };
+      usedApi = !!v;
+    }
+  } catch (error) {
+    if (!endpointFallback(error, kind === 'swap' ? 'Ingredient swap' : 'Recipe refinement')) {
+      setRecipeLoading(false);
+      const message = `Couldn't ${kind === 'swap' ? 'swap the ingredient' : 'refine the recipe'}: ${error.message}`;
+      ctx === 'chat' ? botSay(message) : toast(message);
+      return;
+    }
+  } finally {
+    setRecipeLoading(false);
+  }
+  if (result.noop) { ctx === 'chat' ? botSay(result.noop) : toast(result.noop); return; }
+  const v = result.v;
   safetyPass(v, p);
   t.versions.push(v);
   const ni = t.versions.length - 1;
@@ -1350,11 +1537,11 @@ async function doChange(t, baseIdx, fn, ctx) {
       { tool:'check_safety', text:safetySummary(v, n) }
     ];
     currentThread = t;
-    await postRecipe(t, ni, `Here's version ${ni + 1}.`, trace);
-    setComposer('refine');
+    await postRecipe(t, ni, `Here's version ${ni + 1}.`, trace, usedApi ? 'api' : 'simulated');
+    setRecipeLoading(false);
   } else {
     renderSavedDetail(t, ni);
-    toast(`Saved as version ${ni + 1}`);
+    toast(usedApi ? `API refinement saved as version ${ni + 1}` : `Saved locally as version ${ni + 1}`);
   }
 }
 
@@ -1399,7 +1586,7 @@ function renderSavedDetail(t, idx) {
     renderRecipeCard(t, idx, 'saved'),
     el('div', { class:'saved-refine' },
       el('p', { class:'muted small', text:'Refine this version. Each change is saved as a new version.' }),
-      el('div', { class:'refine-row inline' }, REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:() => doChange(t, idx, (src, p) => applyOp(r.op, src, p), 'saved') }, r.label)))));
+      el('div', { class:'refine-row inline' }, REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:() => refineRecipe(t, idx, r.op, 'saved') }, r.label)))));
   window.scrollTo(0, 0);
 }
 
@@ -1422,7 +1609,10 @@ $('#banner-x').addEventListener('click', () => $('#banner').remove());
 $('#new-chat').addEventListener('click', () => { showView('chat'); startChat(); });
 $('#tab-chat').addEventListener('click', () => showView('chat'));
 $('#tab-saved').addEventListener('click', () => showView('saved'));
-refineRow.append(...REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:() => { cInput.value = r.label; cInput.focus(); } }, r.label)));
+refineRow.append(...REFINES.map(r => el('button', { type:'button', class:'rchip', onclick:async() => {
+  if (currentThread) { await refineRecipe(currentThread, currentThread.versions.length - 1, r.op, 'chat'); }
+  else { cInput.value = r.label; cInput.focus(); }
+} }, r.label)));
 
 // No <form>: sandboxed previews can block form submission, so Enter and the send button are handled directly.
 cInput.addEventListener('keydown', e => {
@@ -1440,7 +1630,7 @@ async function sendComposer() {
     const op = detectOp(text);
     if (!op) { await botThinking(400); botSay('In this prototype I can make a recipe spicier, richer, simpler, lower in salt or higher in protein. Try one of the suggestions above the input.'); return; }
     const t = currentThread;
-    await doChange(t, t.versions.length - 1, (src, p) => applyOp(op, src, p), 'chat');
+    await refineRecipe(t, t.versions.length - 1, op, 'chat');
   }
 }
 

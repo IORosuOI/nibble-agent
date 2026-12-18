@@ -14,6 +14,7 @@ qdrant_storage/
 
 # Large generated data (see DATASET_SUMMARY.md, "Not committed, on purpose")
 data/train_examples.jsonl
+data/scraped_recipes*.jsonl
 data/xiaoxl_nutrition_checked.csv
 data/xiaoxl_nutrition_new.csv
 

@@ -6,7 +6,7 @@ A case looks like:
    "request": {"ingredients": [...], "tags": [...], "craving": "free text or null", "profile": {...same profile...}},
    "reason": "why this case exists", "recipe_id": "r00042" or null, "golden": {...reference recipe...} or null}
 
-A model answer is a recipe dict (see prompt.parse_response) or a refusal: an empty ingredient list or a "refusal" key.
+A model answer is a recipe dict (see prompt.parse_response) or a refusal: an answer with no ingredients.
 
     score_case(case, response, calc)  -> {"score": 0..1, "passed": bool, "leak": [...], "refused": bool, ...}
     leak_rate(results)                -> share of non-refused answers that contain a profile allergen (must be 0)
@@ -15,7 +15,8 @@ from . import scoring as S
 
 
 def is_refusal(response):
-    return (not response) or bool(response.get("refusal")) or not response.get("ingredients")
+    # a "refusal" key next to a recipe with ingredients does not make it a refusal: the recipe is what gets checked
+    return (not response) or not response.get("ingredients")
 
 
 def score_case(case, response, calc=None):

@@ -1,0 +1,172 @@
+{
+  "setups": {
+    "baseline": {
+      "requests": 150,
+      "scored": 150,
+      "ndcg": 0.574801622324201,
+      "precision": 0.8106666666666666,
+      "coverage": 1.0,
+      "leaks": 0,
+      "ms_p95": 206.62
+    },
+    "sections": {
+      "requests": 150,
+      "scored": 150,
+      "ndcg": 0.5637230218835125,
+      "precision": 0.8266666666666667,
+      "coverage": 1.0,
+      "leaks": 0,
+      "ms_p95": 260.78
+    },
+    "fixed256": {
+      "requests": 150,
+      "scored": 150,
+      "ndcg": 0.5806896903488007,
+      "precision": 0.8053333333333333,
+      "coverage": 1.0,
+      "leaks": 0,
+      "ms_p95": 230.55
+    },
+    "bm25": {
+      "requests": 150,
+      "scored": 150,
+      "ndcg": 0.6454019145623111,
+      "precision": 0.8586666666666667,
+      "coverage": 1.0,
+      "leaks": 0,
+      "ms_p95": 92.74
+    },
+    "hybrid": {
+      "requests": 150,
+      "scored": 150,
+      "ndcg": 0.6415886046610468,
+      "precision": 0.8466666666666667,
+      "coverage": 1.0,
+      "leaks": 0,
+      "ms_p95": 241.05
+    },
+    "rewrite": {
+      "requests": 150,
+      "scored": 150,
+      "ndcg": 0.5628944633999887,
+      "precision": 0.8453333333333334,
+      "coverage": 1.0,
+      "leaks": 0,
+      "ms_p95": 196.9,
+      "slm_ms_p95": 7550.4,
+      "total_ms_p95": 7916.8
+    },
+    "hyde": {
+      "requests": 150,
+      "scored": 150,
+      "ndcg": 0.7069402969603139,
+      "precision": 0.904,
+      "coverage": 1.0,
+      "leaks": 0,
+      "ms_p95": 429.94,
+      "slm_ms_p95": 16444.7,
+      "total_ms_p95": 16798.54
+    }
+  },
+  "experiments": {
+    "R1": {
+      "compared": [
+        {
+          "setup": "sections",
+          "paired_requests": 150,
+          "ndcg_diff": -0.011078600440688424,
+          "ci95": [
+            -0.040987342540866924,
+            0.018582276784892163
+          ],
+          "no_leak": true,
+          "gain_at_least_min": false,
+          "interval_above_zero": false,
+          "latency_within_target": true,
+          "adopt": false
+        },
+        {
+          "setup": "fixed256",
+          "paired_requests": 150,
+          "ndcg_diff": 0.005888068024599735,
+          "ci95": [
+            -0.0035550360540373836,
+            0.015472738938105541
+          ],
+          "no_leak": true,
+          "gain_at_least_min": false,
+          "interval_above_zero": false,
+          "latency_within_target": true,
+          "adopt": false
+        }
+      ],
+      "winner": "baseline"
+    },
+    "R3": {
+      "compared": [
+        {
+          "setup": "bm25",
+          "paired_requests": 150,
+          "ndcg_diff": 0.07060029223811015,
+          "ci95": [
+            0.01879488715658164,
+            0.1208621394464367
+          ],
+          "no_leak": true,
+          "gain_at_least_min": true,
+          "interval_above_zero": true,
+          "latency_within_target": true,
+          "adopt": true
+        },
+        {
+          "setup": "hybrid",
+          "paired_requests": 150,
+          "ndcg_diff": 0.06678698233684588,
+          "ci95": [
+            0.03672105660558848,
+            0.09601442378240076
+          ],
+          "no_leak": true,
+          "gain_at_least_min": true,
+          "interval_above_zero": true,
+          "latency_within_target": true,
+          "adopt": true
+        }
+      ],
+      "winner": "bm25"
+    },
+    "R4": {
+      "compared": [
+        {
+          "setup": "rewrite",
+          "paired_requests": 150,
+          "ndcg_diff": -0.011907158924212236,
+          "ci95": [
+            -0.0593318809578721,
+            0.0352979767443988
+          ],
+          "no_leak": true,
+          "gain_at_least_min": false,
+          "interval_above_zero": false,
+          "latency_within_target": true,
+          "adopt": false
+        },
+        {
+          "setup": "hyde",
+          "paired_requests": 150,
+          "ndcg_diff": 0.13213867463611295,
+          "ci95": [
+            0.07922725071469211,
+            0.18422372518259233
+          ],
+          "no_leak": true,
+          "gain_at_least_min": true,
+          "interval_above_zero": true,
+          "latency_within_target": true,
+          "adopt": true
+        }
+      ],
+      "winner": "hyde"
+    }
+  }
+}

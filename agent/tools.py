@@ -8,6 +8,7 @@ the Qdrant client load once. Calls are synchronous for the pipeline; the MCP ses
 """
 import asyncio
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -15,7 +16,15 @@ from pathlib import Path
 from mcp import Client, StdioServerParameters
 
 ROOT = Path(__file__).resolve().parent.parent
-SERVER = StdioServerParameters(command=sys.executable, args=["-m", "mcp_server.server"], cwd=str(ROOT))
+# The MCP client gives the server only a short list of environment variables, so these are passed on explicitly.
+PASSED_ENV = ("NIBBLE_EVAL_MODE",)
+
+
+def server_parameters():
+    env = {k: os.environ[k] for k in PASSED_ENV if k in os.environ}
+    return StdioServerParameters(command=sys.executable, args=["-m", "mcp_server.server"], cwd=str(ROOT), env=env)
+
+
 TIMEOUT = 120   # seconds; the first call also starts the server and loads the embedding model
 
 
@@ -35,7 +44,7 @@ class _Connection:
     async def _hold(self):
         """Opens the session and keeps it open; the MCP SDK needs one task to own the connection."""
         try:
-            async with Client(SERVER) as client:
+            async with Client(server_parameters()) as client:
                 self.client = client
                 self.ready.set()
                 await asyncio.Event().wait()

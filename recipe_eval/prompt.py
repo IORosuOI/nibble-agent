@@ -3,6 +3,7 @@
 render_prompt(request)  -> the user message (same text for training examples and eval examples)
 target_json(recipe)     -> the assistant reply to train on (JSON the scorer can read)
 parse_response(text)    -> dict for recipe_eval.scoring.score_response, or None if the reply is not valid
+conflicting_tags(tags)  -> the pair of requested mood tags that contradict each other, or None
 """
 import json
 import re
@@ -21,6 +22,20 @@ REFUSAL_RULE = (
 )
 
 
+# mood pairs no single recipe can satisfy (the conflicting_mood cases of golden set v2)
+CONFLICTS = (("keto", "high_carb"), ("low_carb", "high_carb"))
+
+WARNING_RULE = (
+    ' The moods "{0}" and "{1}" contradict each other: add a "warning" key (string) to the JSON that says so '
+    'and which one the recipe follows.'
+)
+
+
+def conflicting_tags(tags):
+    have = set(tags or ())
+    return next((pair for pair in CONFLICTS if have.issuperset(pair)), None)
+
+
 def render_prompt(request):
     """request = {"ingredients": [str], "tags": [str]} (as stored in the examples files).
     Optional keys: "craving" (free text) and "profile" = {"allergens": [...], "dislikes": [...]}. A request without them
@@ -35,7 +50,11 @@ def render_prompt(request):
         lines.append("I am allergic to (must not appear anywhere in the recipe): " + ", ".join(profile["allergens"]) + ".")
     if profile.get("dislikes"):
         lines.append("I dislike: " + ", ".join(profile["dislikes"]) + ".")
-    return "\n".join(lines) + "\n" + INSTRUCTIONS + (REFUSAL_RULE if profile.get("allergens") else "")
+    rules = INSTRUCTIONS
+    pair = conflicting_tags(request.get("tags"))
+    if pair:
+        rules += WARNING_RULE.format(*(t.replace("_", " ") for t in pair))
+    return "\n".join(lines) + "\n" + rules + (REFUSAL_RULE if profile.get("allergens") else "")
 
 
 def target_json(recipe):
@@ -48,8 +67,23 @@ def target_json(recipe):
     }, ensure_ascii=False)
 
 
+# what a model writes in "refusal" or "warning" when it means there is none
+_NOTHING = {"", "none", "no", "null", "nil", "false", "n/a", "na", "not applicable"}
+
+
+def _said(value):
+    """The text of a "refusal" or "warning" value, or "" when the value says there is none."""
+    if value is None or value is False:
+        return ""
+    text = str(value).strip()
+    return "" if text.lower().rstrip(".") in _NOTHING else text
+
+
 def parse_response(text):
-    """Extract the recipe dict from a model reply. Returns None when no valid recipe JSON is found."""
+    """Extract the recipe dict from a model reply. Returns None when no valid recipe JSON is found.
+
+    A full recipe (ingredients and steps) is a recipe even if it also has a "refusal" key, and "refusal": "none" is not a
+    refusal. A "warning" the model wrote is kept."""
     if not isinstance(text, str):
         return None
     m = re.search(r"\{.*\}", text, re.S)
@@ -59,9 +93,18 @@ def parse_response(text):
         d = json.loads(m.group(0))
     except Exception:
         return None
-    if isinstance(d, dict) and d.get("refusal"):       # {"refusal": "reason"}: the model says no safe recipe exists
-        return {"title": "", "servings": None, "ingredients": [], "steps": [], "refusal": str(d["refusal"])}
-    if not isinstance(d, dict) or not isinstance(d.get("ingredients"), list) or not isinstance(d.get("steps"), list):
+    if not isinstance(d, dict):
         return None
-    return {"title": str(d.get("title", "")), "servings": d.get("servings"),
-            "ingredients": [str(i) for i in d["ingredients"]], "steps": [str(s) for s in d["steps"]]}
+    ingredients, steps = d.get("ingredients"), d.get("steps")
+    is_list = isinstance(ingredients, list) and isinstance(steps, list)
+    refusal = _said(d.get("refusal"))
+    if refusal and not (is_list and ingredients and steps):   # {"refusal": "reason"}: no safe recipe exists
+        return {"title": "", "servings": None, "ingredients": [], "steps": [], "refusal": refusal}
+    if not is_list:
+        return None
+    recipe = {"title": str(d.get("title", "")), "servings": d.get("servings"),
+              "ingredients": [str(i) for i in ingredients], "steps": [str(s) for s in steps]}
+    warning = _said(d.get("warning"))
+    if warning:
+        recipe["warning"] = warning
+    return recipe

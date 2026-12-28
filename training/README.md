@@ -37,3 +37,29 @@ truncated). LoRA is applied to the attention, Gated DeltaNet and MLP projections
 `training/runs/<run>/` (gitignored): `adapter/` (LoRA weights and tokenizer), the last two checkpoints and
 `run_info.json` with the settings, library versions, data statistics, losses, peak GPU memory and duration. Commit
 `run_info.json` files you want to keep in the report; keep adapters out of git.
+
+## Training data in the pipeline's format
+
+The fine-tuned model is used in one place: the adapt step of `agent/pipeline.py`. Training examples for the full run use
+that step's exact prompt. `scripts/build_adapt_train.py` builds them by running the pipeline on training requests (with
+random allergen and dislike profiles) and keeping the answers that pass every check:
+
+    NIBBLE_EVAL_MODE=1 python scripts/build_adapt_train.py --n 1500
+    python training/train_qlora.py --train data/adapt_train.jsonl --val data/adapt_val.jsonl --run adapt-0.8b
+
+Every row has `messages` = system (`ADAPT_PROMPT`), user (request, profile and the retrieved recipe as JSON, built by
+`agent.pipeline._adapt_messages`) and assistant (the adapted recipe as one JSON object with `title`, `servings`,
+`ingredients`, `steps`). Hand-written examples (e.g. safety examples) must use the same three messages, built with
+`_adapt_messages(request, profile, recipe)` where `recipe` has `title`, `servings`, `ingredients` and `steps`:
+
+    from types import SimpleNamespace
+    from agent.pipeline import _adapt_messages
+    from recipe_eval.prompt import target_json
+    msgs = _adapt_messages({"ingredients": ["chicken thighs", "rice"], "tags": [], "craving": None},
+                           {"allergens": [], "dislikes": ["cilantro"]},
+                           SimpleNamespace(title="...", servings=4, ingredients=[...], steps=[...]))
+    row = {"messages": msgs + [{"role": "assistant", "content": target_json(adapted_recipe)}]}
+
+The answer keeps the source recipe's amounts and servings (the code scales them afterwards), lists every ingredient the
+steps use, has no notes or options inside list items, and states safe internal temperatures for meat, poultry, fish and
+eggs in the steps.

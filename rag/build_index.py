@@ -21,8 +21,8 @@ from recipe_eval.normalize import ingredients_norm as norm_ingredients
 
 from .common import (DENSE, EMBED_DIM, MODEL_CACHE, SPARSE, get_client, get_model, get_sparse_model, point_id,
                      settings)
-from .load import (ALLERGEN_NAMES, POOL_PATH, AllergenMismatch, allergen_status, bm25_text, chunk_text, load,
-                   read_allergen_file, recipe_tags, recipe_words)
+from .load import (ALLERGEN_NAMES, POOL_PATH, WEB_SOURCE, AllergenMismatch, allergen_status, bm25_text, chunk_text,
+                   load, read_allergen_file, recipe_tags, recipe_words)
 
 # Payload fields that filters use. Qdrant must index them BEFORE the bulk upload so filtered search stays fast.
 PAYLOAD_INDEXES = {
@@ -171,6 +171,7 @@ def refresh_fields(client, name, batch=500, allergens_path=None, pool_path=POOL_
     while True:   # read and check everything first, so a mismatch leaves the index untouched
         page, offset = client.scroll(name, limit=2000, offset=offset, with_vectors=False,
                                      with_payload=["recipe_id", "ingredients", "steps", "allergens", "tags",
+                                                   "source", "url",
                                                    "nutrition_basis", "nutrition_per_serving", "nutrition_totals"])
         for p in page:
             q = p.payload
@@ -199,8 +200,9 @@ def refresh_fields(client, name, batch=500, allergens_path=None, pool_path=POOL_
                    "tags": recipe_tags(q["ingredients"], q["steps"], q["nutrition_basis"],
                                        q.get("nutrition_per_serving"), q.get("nutrition_totals")),
                    "words": recipe_words(q["ingredients"], q["steps"]),
-                   # the pool's link, only if that pool row is the same recipe
-                   "url": row[1] if row and row[0] == q["ingredients"] else None}
+                   # the pool's link, only if that pool row is the same recipe; a scraped recipe keeps its own
+                   "url": q.get("url") if q.get("source") == WEB_SOURCE
+                   else row[1] if row and row[0] == q["ingredients"] else None}
             changed += q.get("allergens") != new["allergens"]
             retagged += q.get("tags") != new["tags"]
             verified += new["allergen_status"] == "verified"

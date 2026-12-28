@@ -15,6 +15,7 @@ The grader fills in `grade` and returns the file as results/rag/labels/labels.cs
 """
 import argparse
 import csv
+import io
 import json
 import random
 from pathlib import Path
@@ -107,21 +108,26 @@ def write_csv(rows, path):
         w.writerows(rows)
 
 
+def read_rows(path):
+    """The rows of a label file as dicts. The delimiter (',', ';' as Excel saves in some locales, or tab) is read from
+    the header line only: the recipe text in the rows has semicolons and commas of its own, which mislead a sniffer."""
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        text = f.read()
+    header = text.split("\n", 1)[0]
+    return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=max(",;\t", key=header.count)))
+
+
 def read_labels(path):
     """{(case_id, recipe_id): grade} from a graded file; raises on a grade that isn't 0, 1 or 2. Rows left empty are
     skipped (rag/score.py reports how much of each setup's top 5 is graded)."""
     out = {}
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        sample = f.read(4096)
-        f.seek(0)
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")   # Excel may save with ';'
-        for row in csv.DictReader(f, dialect=dialect):
-            g = (row.get("grade") or "").strip()
-            if not g:
-                continue
-            if g not in {str(x) for x in GRADES}:
-                raise ValueError(f"item {row.get('item')}: grade must be 0, 1 or 2, got {g!r}")
-            out[(row["case_id"].strip(), row["recipe_id"].strip())] = int(g)
+    for row in read_rows(path):
+        g = (row.get("grade") or "").strip()
+        if not g:
+            continue
+        if g not in {str(x) for x in GRADES}:
+            raise ValueError(f"item {row.get('item')}: grade must be 0, 1 or 2, got {g!r}")
+        out[(row["case_id"].strip(), row["recipe_id"].strip())] = int(g)
     return out
 
 

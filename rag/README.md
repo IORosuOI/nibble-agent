@@ -56,7 +56,7 @@ ignored; any other unknown word raises `UnknownAllergen`.
 **After `data/allergen_map.json`, `data/recipe_allergens.json` or the tag rules in `recipe_eval/labels.py` change**,
 re-tag the index in place. It recomputes every recipe's allergens, tags, normalized ingredients and word list from its
 stored text and nutrition, reads its `allergen_status` from `data/recipe_allergens.json` and its link from the pool
-file, without re-embedding (about 15 minutes). It stops without writing anything if the allergen file disagrees with
+file (scraped recipes stay unverified and keep their own link), without re-embedding (about 15 minutes). It stops without writing anything if the allergen file disagrees with
 the recipes' text (rerun `scripts/add_pool_fields.py` first):
 
 ```
@@ -91,7 +91,24 @@ Search on them is dense only: the best chunk per recipe counts, and whole recipe
 collection, with `matched_chunk`). Every chunk carries its recipe's filter fields, so the filters are the same;
 `--refresh` re-copies them to every chunk collection, and `--check` verifies them.
 
-**6. Check the allergen filter** (after every rebuild or refresh):
+**Add scraped recipes** to an index that is already built (new-data ingestion). The input is the file written by
+`scripts/scrape_recipes.py`; only its recipes are embedded, so there is no rebuild:
+
+```
+python -m rag.ingest data/scraped_recipes.jsonl --dry-run   # what would be added, nothing written
+python -m rag.ingest data/scraped_recipes.jsonl
+```
+
+- Allergens and tags are recomputed from the recipe's own text; the file's values are not trusted. Every scraped recipe
+  is `unverified`, so it never reaches a user with allergies.
+- A page scraped again replaces its earlier version. A recipe the index already has under another id (same page, or same
+  title and ingredients) is left out, which also keeps copies of the test recipes out. So are incomplete rows.
+- A nutrition label whose calories don't fit its macros (15% or more off, the dataset's own rule) is dropped; the recipe stays.
+- `--recreate` deletes scraped recipes too: run the ingestion again afterwards. `--refresh` keeps them.
+- They go into the main collection only, not into the R1 chunk collections. Rerunning an experiment on an index with
+  scraped recipes in it can give other results than the ones reported in section 3.4.
+
+**6. Check the allergen filter** (after every rebuild, refresh or ingestion):
 
 ```
 python -m rag.search --check
@@ -135,7 +152,13 @@ python -m rag.labelling sample      # 150 golden set v2 requests, fixed seed -> 
 python -m rag.experiments --sets golden_v2 --setups baseline rewrite hyde --cases results/rag/sample.json --out results/rag/r4
 python -m rag.labelling file        # every setup's top 5 for the sample -> results/rag/labels/to_label.csv
 python -m rag.score                 # after grading -> nDCG@5, Precision@5, bootstrap intervals, the decision
+python -m rag.spotcheck build       # 268 rows of 20 requests to grade by hand -> results/rag/labels/spot_check.csv
+python -m rag.spotcheck compare     # human vs AI grades: agreement, kappa, nDCG@5 per setup on both
 ```
+
+The grades in `results/rag/labels/labels.csv` were made by Claude agents. The spot check has a person grade a part of
+the same rows blind, and compares the two. Result (Dec 28): the human grades didn't confirm the setups the AI grades
+favour, so the baseline stays (`docs/MILESTONE2.md`, section 3.4).
 
 - `rewrite`: the SLM turns the request into `{"query", "exclude", "tags"}`; the query is searched, `exclude` is added
   to the filters (an allergen word becomes a hard filter), diet tags become filters. `hyde`: the SLM writes a short
@@ -194,6 +217,7 @@ python -m unittest discover -s tests -t . -v
 | `common.py` | Settings (Qdrant URL and collection from `config.yaml`), embedding model, point IDs |
 | `load.py` | Reads the pool or the test set into one shape; adds tags, allergens, the word list and the test-set flag; builds the text that is embedded |
 | `build_index.py` | Creates the collection and payload indexes, embeds every recipe, uploads; `--refresh` re-tags in place |
+| `ingest.py` | Adds scraped recipes to the existing index: duplicates and incomplete rows left out, `--dry-run` |
 | `search.py` | Search with filters (allergens, dislikes, diet tags, recipes already shown, test set) in dense, BM25 or hybrid mode, and the allergen filter checks |
 | `chunking.py` | The R1 chunk collections (`sections`, `fixed256`): build, grouped search, payload sync and check |
 | `tool.py` | `search_recipes`: profile in, top k safe recipes out (wrapped by `mcp_server/server.py`) |
@@ -201,8 +225,10 @@ python -m unittest discover -s tests -t . -v
 | `rewrite.py` | R4: the SLM rewrite and HyDE prompts, the model client, answer parsing and cache |
 | `labelling.py` | The labelling sample and the file of recipes to grade; reads the grades back |
 | `score.py` | nDCG@5, Precision@5, paired bootstrap intervals and the decision rule |
-| `../tests/test_rag_scoring.py` | Tests for R4 parsing, the labelling file and the scorer (no Qdrant needed) |
+| `spotcheck.py` | The human spot check of the AI-made labels: the file to grade, agreement and kappa, setups rescored |
+| `../tests/test_rag_scoring.py` | Tests for R4 parsing, the labelling file, the scorer and the spot check (no Qdrant needed) |
 | `../tests/test_rag_tool.py` | Tests for the tool, on an in-memory index |
+| `../tests/test_rag_ingest.py` | Tests for adding scraped recipes, on an in-memory index |
 
 ## Reports
 

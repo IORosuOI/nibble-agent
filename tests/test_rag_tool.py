@@ -6,6 +6,7 @@ The first run downloads the embedding model (about 70 MB) if it isn't cached yet
 """
 import asyncio
 import contextlib
+import functools
 import io
 import tempfile
 import unittest
@@ -72,6 +73,35 @@ class SearchRecipesTest(unittest.TestCase):
             self.assertTrue(res.recipes)
             for r in res.recipes:
                 self.assertFalse({"milk", "peanut"} & set(r.allergens), f"{r.recipe_id} {r.allergens}")
+
+    def test_allergens_and_dislikes_passed_to_the_mcp_tool_are_filters(self):
+        """Without a saved profile: the server's `allergens` and `dislikes` filter like a profile's."""
+        from mcp_server import server
+        on_test_index = functools.partial(search_recipes, client=self.client, collection=COLLECTION,
+                                          exclude_eval_set=False)
+
+        def call(**kw):
+            with mock.patch.object(server, "_search_recipes", on_test_index):
+                args = {"query": "creamy mushroom pasta", "k": 10, **kw}
+                res = asyncio.run(server.mcp.call_tool("search_recipes", args))
+            return res.structured_content["recipes"]
+
+        def has_mushrooms(r):
+            return mentions(recipe_words(r["ingredients"], r["steps"]), "mushrooms")
+
+        plain = call()   # nothing excluded: the filters below have something to remove
+        self.assertTrue(any("milk" in r["allergens"] for r in plain))
+        self.assertTrue(any(has_mushrooms(r) for r in plain))
+
+        no_milk = call(allergens=["dairy"])
+        self.assertTrue(no_milk)
+        for r in no_milk:
+            self.assertNotIn("milk", r["allergens"], r["title"])
+            self.assertEqual(r["allergen_status"], "verified", r["title"])
+
+        no_mushrooms = call(dislikes=["mushrooms"])
+        self.assertTrue(no_mushrooms)
+        self.assertFalse([r["title"] for r in no_mushrooms if has_mushrooms(r)])
 
     def test_exclude_allergen_word_is_a_hard_filter(self):
         res = self.run_tool("omelette", exclude=["eggs"], k=10)
@@ -442,7 +472,7 @@ class McpServerTest(unittest.TestCase):
         tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
         self.assertIn("search_recipes", tools)
         params = set(tools["search_recipes"].input_schema["properties"])
-        self.assertEqual(params, {"query", "profile_id", "exclude", "shown_ids", "k", "tags"})
+        self.assertEqual(params, {"query", "profile_id", "exclude", "shown_ids", "k", "tags", "allergens", "dislikes"})
 
     def test_errors_reach_the_caller_with_their_reason(self):
         from mcp.server.mcpserver.exceptions import ToolError

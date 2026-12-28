@@ -206,7 +206,7 @@ flowchart TD
     O --> P["Agent and SLM (sections 4 and 5)"]
 ```
 
-The diagram shows every candidate stage. Hybrid search, query rewriting and reranking stay in the final system only if they win the experiments in 3.4.
+The diagram shows every candidate stage. Hybrid search, query rewriting and reranking stay in the final system only if they win the experiments in 3.4. **Outcome (Dec 28):** none has so far, so the chosen setup is dense search over one chunk per recipe, with the hard filters and the raw request as the query. Reranking (R5) and MMR (R6) are untested.
 
 ### 3.1 Chunking: one chunk per recipe
 
@@ -307,14 +307,14 @@ Structured rewriting has the SLM turn the craving into a query, explicit exclusi
 | Metric | Use |
 | --- | --- |
 | **Allergen leak rate** in retrieved recipes | Must be 0; any other result fails the configuration outright |
-| **nDCG@5 and Precision@5** | Main quality metrics, labelled by pooling: we judge the union of each configuration's top 10, since we can't label millions of recipes |
+| **nDCG@5 and Precision@5** | Main quality metrics, labelled by pooling: we judge the union of each configuration's top 5 on 150 sampled requests, since we can't label every recipe for every request. The grades (0, 1, 2) were made by an AI model and checked by hand on 20 requests; see the results below |
 | **Constraint pass rate** | Share of results matching the checkable parts of a request, such as available ingredients |
 | **Reroll diversity** | Ingredient overlap (Jaccard) between consecutive rerolls, where lower is better |
 | **p95 retrieval latency** | Target of 1 s, excluding SLM calls |
 
 We adopt a more complex option only if nDCG@5 improves by at least 0.02, the paired bootstrap 95% interval excludes zero, and latency stays within target. Otherwise the simpler option stays. These thresholds are our proposed starting point and may change once the golden dataset's size is final.
 
-**Status (week 10, Dec 2): R1 and R3 have run, not yet scored.** `python -m rag.experiments` sent all 1,760 test requests (560 from golden set v2, 1,200 from the first set) through the five setups, using `search_recipes` with the hard filters, the raw request as the query and the 1,200 golden recipes left out. It saved each setup's top 10 and timed every query (`results/rag/`). The setups ran interleaved, all five on one request before the next in a rotating order, so a slow patch of the laptop slows every setup alike.
+**R1 and R3 runs (week 10, Dec 2).** `python -m rag.experiments` sent all 1,760 test requests (560 from golden set v2, 1,200 from the first set) through the five setups, using `search_recipes` with the hard filters, the raw request as the query and the 1,200 golden recipes left out. It saved each setup's top 10 and timed every query (`results/rag/`). The setups ran interleaved, all five on one request before the next in a rotating order, so a slow patch of the laptop slows every setup alike.
 
 | Setup | Experiment | Leaked recipes | p50 / p95 latency | Top-10 overlap with baseline |
 | --- | --- | --- | --- | --- |
@@ -324,7 +324,46 @@ We adopt a more complex option only if nDCG@5 improves by at least 0.02, the pai
 | BM25 | R3 | 0 | 22 / 80 ms | 0.09 |
 | Hybrid, RRF | R3 | 0 | 54 / 193 ms | 0.41 |
 
-Every setup returned 10 recipes for every request, with no allergen leak and far inside the 1 s target, so neither gate decides between them. Their results differ a lot, apart from fixed-size chunks, which mostly return the baseline's recipes because most recipes fit in one 256-token window. The choice therefore rests on nDCG@5 and Precision@5 from the pooled labels, scored together with R4. Pooling every setup's top 10 gives 42,334 recipes to judge (24 per request); pooling only the top 5 gives 21,727 (12 per request; 6,964 for golden set v2 alone).
+Every setup returned 10 recipes for every request, with no allergen leak and far inside the 1 s target, so neither gate decides between them. Their results differ a lot, apart from fixed-size chunks, which mostly return the baseline's recipes because most recipes fit in one 256-token window. The choice therefore rests on nDCG@5 and Precision@5.
+
+**R4 run (Dec 5).** The rewrite and HyDE ran on 150 requests from golden set v2 (50 cravings, 35 allergen traps, 35 allergen-clean cases, 30 dislike traps; fixed seed), with Qwen3.5-4B (Q4_K_M) in LM Studio on a laptop without a dedicated GPU. The final prompts were checked on requests outside this sample. No setup leaked an allergen. The model call takes 5.2 s at p50 and 7.6 s at p95 for the rewrite, and 12.0 s and 16.4 s for HyDE.
+
+**Labels.** Pooling the top 5 of all seven setups on those 150 requests gives 2,878 (request, recipe) pairs. They were graded 0, 1 or 2 by Claude, a commercial model, and not by hand as first planned. It was used only for this offline evaluation: Nibble itself runs on a local model, and the grades are not training data.
+
+| Setup | Experiment | nDCG@5 | Precision@5 | nDCG@5 vs baseline, 95% interval | p95 retrieval |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | R1, R3, R4 | 0.575 | 0.81 | – | 207 ms |
+| Ingredient and step sections | R1 | 0.564 | 0.83 | −0.011 [−0.041, +0.019] | 261 ms |
+| Fixed 256 tokens, 64 overlap | R1 | 0.581 | 0.81 | +0.006 [−0.004, +0.015] | 231 ms |
+| BM25 | R3 | 0.645 | 0.86 | +0.071 [+0.019, +0.121] | 93 ms |
+| Hybrid, RRF | R3 | 0.642 | 0.85 | +0.067 [+0.037, +0.096] | 241 ms |
+| Structured rewrite | R4 | 0.563 | 0.85 | −0.012 [−0.059, +0.035] | 197 ms, plus the model call |
+| HyDE | R4 | 0.707 | 0.90 | +0.132 [+0.079, +0.184] | 430 ms, plus the model call |
+
+Latency is for these 150 requests. R4 was a separate run, in which the baseline's p95 was 304 ms, so its latencies compare only with each other.
+
+**Spot check.** On these labels alone, BM25, hybrid and HyDE would pass the rule. Because the labels come from a model, one team member graded 268 of the pairs again without seeing the AI grades: 20 requests, 5 per case type, with every recipe that the baseline, BM25, hybrid or HyDE put in its top 5. Before the comparison, Claude reviewed these grades for slips, also without the AI grades; the grader then changed three of them, which doesn't change the conclusions.
+
+- **Agreement:** 72% of the grades are the same and 98% are within one grade. Cohen's kappa is 0.52, below the 0.6 we wanted before relying on the AI grades.
+- **Bias:** in the baseline's top 5 the AI graded 0.20 lower than the person on average, against at most 0.04 of difference for the other three setups. This inflates their lead over the baseline.
+
+| nDCG@5 vs baseline, same 20 requests | Human grades, 95% interval | AI grades, 95% interval |
+| --- | --- | --- |
+| BM25 | +0.018 [−0.109, +0.136] | +0.166 [+0.064, +0.255] |
+| Hybrid, RRF | −0.008 [−0.081, +0.058] | +0.112 [+0.041, +0.179] |
+| HyDE | +0.095 [0.000, +0.195] | +0.189 [+0.067, +0.314] |
+
+**Decision: keep the baseline.** The human grades don't confirm any setup that the AI grades favour, so the simpler option stays.
+
+- **R1, one chunk per recipe:** neither alternative improves nDCG@5 by 0.02, and both intervals include zero. The spot check did not cover R1, so this rests on the AI grades.
+- **R3, dense search:** on the human grades the gain from BM25 is below 0.02 and hybrid gains nothing; both intervals include zero.
+- **R4, raw request:** the structured rewrite shows no gain on the AI grades (it was not in the spot check). HyDE is the most promising option, but its interval on the human grades starts at zero, and it adds 12 to 16 s per request on a laptop.
+
+**Limits.** Twenty requests graded by one person is a small check, and 6 of them have the same grade on every recipe, so they can't separate the setups. The result is that a gain is not proven, not that the setups are equal. About 20 more requests graded for the baseline and HyDE could settle R4.
+
+**Open point for the pipeline (section 4).** `agent/pipeline.py` still runs the structured rewrite before every search. R4 gives no reason to keep it for ranking, but it also turns "no mushrooms" in a craving into a filter, which the raw request can't do. Whether to search with the raw request and keep only the extracted exclusions is to be decided with Luca.
+
+The data is in `results/rag/` (`labels/labels.csv`, `scores.json`, `labels/spot_check.csv`, `spot_check.json`); `python -m rag.score` and `python -m rag.spotcheck compare` reproduce both tables.
 
 **If time allows,** we will add a corrective RAG step to the agent loop: when the best reranked score falls below a threshold, the agent rewrites the query or searches the web instead of generating from weak context (section 4).
 
@@ -953,8 +992,8 @@ The plan runs from week 7 (Nov 9) to the final presentation in week 14 (Jan 11�
 
 | Experiment | Owner | Week |
 | --- | --- | --- |
-| R1 chunking, R3 retriever type | Mihai | 10 (run Dec 2; scored with R4 on the pooled labels) |
-| R4 query rewriting | Mihai | 10 |
+| R1 chunking, R3 retriever type | Mihai | 10 (run Dec 2; scored Dec 20, spot-checked Dec 28; results in section 3.4) |
+| R4 query rewriting | Mihai | 10 (run Dec 5; scored Dec 20, spot-checked Dec 28; results in section 3.4) |
 | R2 embedding model, R5 reranking, R6 context size | Mihai | Optional, only if time allows *(cuttable)* |
 | Base SLM comparison on the golden set | Luca | 10 (Dec 1; results in section 5) |
 | Pilot QLoRA run (Qwen3.5-0.8B) | Luca, Marius | 12 |
@@ -990,5 +1029,7 @@ Changes to this plan are recorded here through PRs, with the reason for each cha
 | 2026-12-10 | The pipeline calls every tool through the MCP server (stdio client in `agent/tools.py`) instead of importing the tool functions (#44, #55) | Code, architecture diagram and the MCP requirement now match |
 | 2026-12-10 | `check_safety` rejects a recipe only on BLOCK; its cooking-temperature findings are shown as warnings and its unlisted-ingredient findings are kept in the trace, until it is reliable as a gate (#48) | It returns UNKNOWN for most recipes and matches condiments and broths (oyster sauce, fish sauce, chicken broth) as raw ingredients |
 | 2026-12-14 | Luca runs the week 12 pilot QLoRA run on the RTX 3070 Ti server; Marius reviews the LoRA settings before the full run (#60) | 4-bit training needs the CUDA server; the training script was merged on Dec 14 (PR #60) |
+| 2026-12-28 | The retrieval setup is chosen in the week of Dec 28 instead of week 10: the baseline stays (one chunk per recipe, dense search, raw request) (#45) | The labels were ready on Dec 20 and needed a check first |
+| 2026-12-28 | The retrieval labels cover the top 5 on 150 sampled requests and were graded by Claude instead of by hand; one team member checked 268 of them (#46) | Grading all 2,878 pairs by hand takes about 8 hours. The check showed that the AI grades favour the other setups over the baseline, so the choice does not rest on them alone |
 
 <!-- END 7 -->

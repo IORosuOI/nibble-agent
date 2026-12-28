@@ -23,7 +23,7 @@ from glob import glob
 from qdrant_client import models
 
 from .common import DENSE, EMBED_DIM, MODEL_CACHE, get_client, get_model, point_id, settings
-from .load import chunk_text
+from .load import WEB_SOURCE, chunk_text
 
 CHUNKINGS = ("recipe", "sections", "fixed256")
 WINDOW, OVERLAP = 256, 64
@@ -157,11 +157,13 @@ def search_chunks(vector, k, flt, chunking, client, main):
 
 def check_chunks(client=None, main=None):
     """For each chunk collection that exists: every chunk's filter fields equal its recipe's (so the main collection's
-    exact-filter proof carries over), and every recipe has at least one chunk. Returns True if all pass."""
+    exact-filter proof carries over), and every recipe has at least one chunk, except scraped ones: R1 is decided, so
+    rag/ingest.py adds recipes to the main collection only. Returns True if all pass."""
     client = client or get_client()
     main = main or settings()["collection"]
-    recipes = {r["recipe_id"]: r for r in _read_recipes(client, main, FILTER_FIELDS)}
-    ok = True
+    recipes = {r["recipe_id"]: r for r in _read_recipes(client, main, FILTER_FIELDS + ("source",))}
+    scraped = {rid for rid, r in recipes.items() if r.get("source") == WEB_SOURCE}
+    ok, total = True, len(recipes) - len(scraped)
     for chunking in CHUNKINGS[1:]:
         name = collection_name(chunking, main)
         if not client.collection_exists(name):
@@ -171,10 +173,11 @@ def check_chunks(client=None, main=None):
         wrong = [c["recipe_id"] for c in chunks
                  if c["recipe_id"] not in recipes or any(c.get(f) != recipes[c["recipe_id"]].get(f)
                                                          for f in FILTER_FIELDS)]
-        missing = set(recipes) - {c["recipe_id"] for c in chunks}
+        missing = set(recipes) - scraped - {c["recipe_id"] for c in chunks}
         good = not wrong and not missing
         ok &= good
-        print(f"'{name}': {len(chunks)} chunks for {len(recipes) - len(missing)}/{len(recipes)} recipes; "
+        print(f"'{name}': {len(chunks)} chunks for {total - len(missing)}/{total} recipes"
+              + (f" ({len(scraped)} scraped ones left out)" if scraped else "") + "; "
               f"filter fields match their recipe in {len(chunks) - len(wrong)}/{len(chunks)}"
               + ("" if good else f"  <-- WRONG: {', '.join(sorted(set(wrong) | missing)[:5])} "
                                  f"(rerun python -m rag.build_index --refresh, or --build)"))

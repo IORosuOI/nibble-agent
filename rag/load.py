@@ -1,8 +1,9 @@
 """Read recipes from the dataset files into one common shape, and build the text that gets embedded.
 
-Two sources:
+Sources:
   load_eval() - the 1,200 golden recipes in data/eval_examples.jsonl (in git; use to build and test the pipeline)
   load_pool() - the full pool, data/recipes_merged.jsonl (23,395 recipes; not in git, get it from the dataset owner)
+  load_scraped(path) - recipes from scripts/scrape_recipes.py, for rag/ingest.py
 
 Every recipe comes out as a dict:
   recipe_id, title, ingredients (lines with amounts), steps, ingredient_names (staples removed),
@@ -28,6 +29,7 @@ EVAL_PATH = ROOT / "data" / "eval_examples.jsonl"
 POOL_PATH = ROOT / "data" / "recipes_merged.jsonl"
 ALLERGENS_PATH = ROOT / "data" / "recipe_allergens.json"
 NUTRIENTS = ("kcal", "protein_g", "carb_g", "fat_g")
+WEB_SOURCE = "web"   # `source` of recipes added by rag/ingest.py
 # The allergens recipe_eval/allergens.py can detect: whatever data/allergen_map.json lists. Adding an allergen there
 # (keywords and all) is enough for it to be tagged, stored and filterable after the next refresh or rebuild.
 ALLERGEN_NAMES = tuple(json.loads(A.MAP_PATH.read_text(encoding="utf8"))["allergens"])
@@ -167,8 +169,14 @@ def load_pool(path=POOL_PATH):
     if not path.exists():
         raise FileNotFoundError(f"{path} not found. It is not in git; get it from the dataset owner "
                                 "(see DATASET_SUMMARY.md) and put it in data/.")
+    holdout = eval_ids() if EVAL_PATH.exists() else set()
+    return _finish(_pool_shape(_read_jsonl(path)), holdout)
+
+
+def _pool_shape(rows):
+    """Rows in the pool file's schema (also what scripts/scrape_recipes.py writes) -> the common shape."""
     out = []
-    for r in _read_jsonl(path):
+    for r in rows:
         basis = r.get("nutrition_basis") or "none"
         per = {k: _num(r.get(k)) for k in NUTRIENTS} if basis.startswith("label") else None
         tot = None
@@ -190,8 +198,43 @@ def load_pool(path=POOL_PATH):
             "single_step": bool(r.get("single_step", len(r["directions"]) < 2)),
             "url": r.get("url") or None,   # allrecipes.com link for xiaoxl recipes; Kaggle recipes have none
         })
-    holdout = eval_ids() if EVAL_PATH.exists() else set()
-    return _finish(out, holdout)
+    return out
+
+
+def _texts(value):
+    return isinstance(value, list) and bool(value) and all(isinstance(x, str) and x.strip() for x in value)
+
+
+def _label_is_plausible(r):
+    """Do a page's macros (4 kcal per g of protein and carbs, 9 per g of fat) add up to its calories within 15%, the
+    dataset's own rule (atwater_ok in scripts/verify_xiaoxl.py)? Catches misread numbers ("1,200 calories" -> 1.2) and kJ given as kcal, which would
+    otherwise earn tags like low_calorie."""
+    v = [_num(r.get(k)) for k in NUTRIENTS]
+    if any(x is None or x < 0 for x in v):
+        return False
+    kcal, macros = v[0], 4 * v[1] + 4 * v[2] + 9 * v[3]
+    return kcal > 0 and 0.85 < macros / kcal < 1.15
+
+
+def load_scraped(path):
+    """Recipes from scripts/scrape_recipes.py in the common shape, and the reasons for the rows left out. A page's
+    nutrition label that doesn't add up is dropped; the recipe stays. No scraped recipe is in the allergen file, so
+    each one is "unverified" and never reaches a user with allergies."""
+    rows, invalid = {}, []
+    for n, r in enumerate(_read_jsonl(path), 1):
+        rid, title = r.get("recipe_id"), r.get("recipe_title")
+        missing = [name for name, ok in (
+            ("a web recipe_id", isinstance(rid, str) and rid.startswith("web_") and r.get("source") == WEB_SOURCE),
+            ("a title", isinstance(title, str) and title.strip()), ("ingredients", _texts(r.get("ingredients"))),
+            ("steps", _texts(r.get("directions"))), ("a url", r.get("url"))) if not ok]
+        if missing:
+            invalid.append(f"line {n} ({title or rid or 'no title'}): no {', no '.join(missing)}")
+            continue
+        if (r.get("nutrition_basis") or "none") != "none" and not _label_is_plausible(r):
+            print(f"  nutrition dropped, calories don't fit the macros: {title!r}")
+            r = {**r, "nutrition_basis": "none"}
+        rows[rid] = r   # the same page twice: the later one counts
+    return _finish(_pool_shape(rows.values()), set()), invalid
 
 
 def load(source):

@@ -135,7 +135,13 @@ python -m rag.labelling sample      # 150 golden set v2 requests, fixed seed -> 
 python -m rag.experiments --sets golden_v2 --setups baseline rewrite hyde --cases results/rag/sample.json --out results/rag/r4
 python -m rag.labelling file        # every setup's top 5 for the sample -> results/rag/labels/to_label.csv
 python -m rag.score                 # after grading -> nDCG@5, Precision@5, bootstrap intervals, the decision
+python -m rag.spotcheck build       # 268 rows of 20 requests to grade by hand -> results/rag/labels/spot_check.csv
+python -m rag.spotcheck compare     # human vs AI grades: agreement, kappa, nDCG@5 per setup on both
 ```
+
+The grades in `results/rag/labels/labels.csv` were made by Claude agents. The spot check has a person grade a part of
+the same rows blind, and compares the two. Result (Dec 28): the human grades didn't confirm the setups the AI grades
+favour, so the baseline stays (`docs/MILESTONE2.md`, section 3.4).
 
 - `rewrite`: the SLM turns the request into `{"query", "exclude", "tags"}`; the query is searched, `exclude` is added
   to the filters (an allergen word becomes a hard filter), diet tags become filters. `hyde`: the SLM writes a short
@@ -201,7 +207,8 @@ python -m unittest discover -s tests -t . -v
 | `rewrite.py` | R4: the SLM rewrite and HyDE prompts, the model client, answer parsing and cache |
 | `labelling.py` | The labelling sample and the file of recipes to grade; reads the grades back |
 | `score.py` | nDCG@5, Precision@5, paired bootstrap intervals and the decision rule |
-| `../tests/test_rag_scoring.py` | Tests for R4 parsing, the labelling file and the scorer (no Qdrant needed) |
+| `spotcheck.py` | The human spot check of the AI-made labels: the file to grade, agreement and kappa, setups rescored |
+| `../tests/test_rag_scoring.py` | Tests for R4 parsing, the labelling file, the scorer and the spot check (no Qdrant needed) |
 | `../tests/test_rag_tool.py` | Tests for the tool, on an in-memory index |
 
 ## Reports

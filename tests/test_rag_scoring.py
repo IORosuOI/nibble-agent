@@ -7,9 +7,10 @@ import os
 import tempfile
 import unittest
 
-from rag.labelling import STRATA, draw_sample, label_rows, pool_top, read_labels, write_csv
+from rag.labelling import STRATA, draw_sample, label_rows, pool_top, read_labels, read_rows, write_csv
 from rag.rewrite import parse_hyde, parse_rewrite, request_text
 from rag.score import bootstrap_diff, ndcg, precision, score
+from rag.spotcheck import agreement, choose_requests, kappa, spot_rows, summarize
 
 
 def run(case_hits):
@@ -76,6 +77,18 @@ class LabellingTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_labels(path)
 
+    def test_recipe_text_does_not_confuse_the_delimiter(self):
+        # A sniffer reading the first rows turned off doubled quotes, so an inch mark (9\") broke the row.
+        rows = [{"item": i + 1, "case_id": "c1", "request": "Craving: x | Available ingredients: a, b",
+                 "recipe_id": f"r{i}", "title": "Gin; tonic", "ingredients": "1 lime; 2 oz gin, chilled; ice",
+                 "directions": 'Use a 9" glass; rub the rim, gently. Pour in gin; then tonic.',
+                 "grade": str(i % 3), "note": ""} for i in range(40)]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.csv")
+            write_csv(rows, path)
+            self.assertEqual(len(read_rows(path)), 40)
+            self.assertEqual(read_labels(path), {("c1", f"r{i}"): i % 3 for i in range(40)})
+
 
 class ScoreTest(unittest.TestCase):
     def test_ndcg_and_precision(self):
@@ -111,6 +124,43 @@ class ScoreTest(unittest.TestCase):
         self.assertFalse(r1["sections"]["no_leak"])
         self.assertEqual(res["experiments"]["R1"]["winner"], "baseline")
         self.assertEqual(res["setups"]["baseline"]["coverage"], 1.0)
+
+
+class SpotCheckTest(unittest.TestCase):
+    def test_kappa(self):
+        self.assertAlmostEqual(kappa([(0, 0), (1, 1), (2, 2), (1, 1)]), 1.0)
+        # 2x2 example: observed agreement 0.7, chance 0.5 -> 0.4
+        pairs = [(1, 1)] * 35 + [(0, 0)] * 35 + [(1, 0)] * 15 + [(0, 1)] * 15
+        self.assertAlmostEqual(kappa(pairs), 0.4)
+        self.assertIsNone(kappa([(2, 2)] * 5))
+        self.assertLess(kappa([(0, 2), (2, 0), (1, 1), (0, 0)], "quadratic"), kappa([(0, 1), (1, 0), (1, 1), (0, 0)],
+                                                                                      "quadratic"))
+
+    def test_requests_are_balanced_and_take_turns(self):
+        types = {f"c{i}": "ab"[i % 2] for i in range(20)}
+        ids = choose_requests(types, types, per_type=3)
+        self.assertEqual(ids, choose_requests(types, types, per_type=3))
+        self.assertEqual([types[c] for c in ids], list("ababab"))
+
+    def test_rows_are_the_top_5_of_the_checked_setups_without_grades(self):
+        pool = {"c1": {"a": {"baseline": 1}, "b": {"hyde": 5}, "c": {"sections": 1}, "d": {"bm25": 6}}}
+        label = [{"case_id": "c1", "recipe_id": r, "title": r, "grade": "2", "note": "AI"} for r in "abcd"]
+        rows = spot_rows(label, pool, ["c1"])
+        self.assertEqual(sorted(r["recipe_id"] for r in rows), ["a", "b"])   # c: not checked; d: rank 6
+        self.assertTrue(all(r["grade"] == "" and r["note"] == "" for r in rows))
+
+    def test_agreement_and_only_complete_requests_scored(self):
+        a = agreement({("c", "x"): 2, ("c", "y"): 0}, {("c", "x"): 2, ("c", "y"): 1})
+        self.assertEqual((a["rows"], a["exact"], a["within_one"], a["ai_higher"]), (2, 0.5, 1.0, 1))
+        spot = [("c1", "good"), ("c1", "bad"), ("c2", "good"), ("c2", "bad")]
+        human = {("c1", "good"): 2, ("c1", "bad"): 0, ("c2", "good"): 2}   # c2 half graded
+        ai = {k: 2 for k in spot}
+        runs = {"baseline": run({"c1": ["bad", "good"], "c2": ["bad", "good"]}),
+                "hyde": run({"c1": ["good", "bad"], "c2": ["good", "bad"]})}
+        res = summarize(spot, human, ai, runs)
+        self.assertEqual(res["complete_requests"], 1)
+        self.assertGreater(res["setups_human"]["hyde"]["ndcg_diff"], 0)
+        self.assertEqual(res["setups_ai_same_rows"]["hyde"]["ndcg_diff"], 0)
 
 
 if __name__ == "__main__":

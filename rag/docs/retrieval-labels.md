@@ -112,3 +112,34 @@ Qdrant or LM Studio (the scorer reads the saved results in `results/rag/`).
    is nothing to merge by hand). Then tell me, and I'll write the results and the choice into section 3.
 
 Partial grades are fine to push too (see "Time"), e.g. Sunday evening with whatever is done.
+
+## Spot check of the AI grades
+
+The grades in `labels.csv` (commit `647ca2b`, Dec 20) were made by Claude agents, not by a person: ten agents graded,
+ten more reviewed and changed 17 of 2,878 (the `grader` column says so). Before the choice of setup rests on them, a
+person grades a small part again, without seeing the AI grades, and the two are compared.
+
+**What to grade:** `results/rag/labels/spot_check.csv`, 268 rows for 20 of the 150 requests (5 per case type). For
+each request it holds every recipe that the setups deciding R3 and R4 (baseline, BM25, hybrid, HyDE) put in their top
+5, so nDCG@5 can be recomputed on the human grades. The columns are those of `to_label.csv`, and the AI grade isn't
+in it. About 45 minutes at 10 seconds a row.
+
+1. Grade it with the rubric above, **from the top, whole requests at a time**, and save it under the same name.
+   Don't look up the grades in `labels.csv` first.
+2. Compare:
+
+   ```
+   python -m rag.spotcheck compare
+   ```
+
+   It prints how often the human and AI grades agree (exactly, within one grade, Cohen's kappa), whether the AI grades
+   higher or lower, the grade-by-grade table, and, on the fully graded requests, nDCG@5 per setup and each setup's
+   difference from the baseline with human grades and with AI grades on the same rows. It writes the same into
+   `results/rag/spot_check.json`.
+3. Commit `spot_check.csv` and `spot_check.json`.
+
+**Reading it:** kappa above about 0.6 and BM25 and HyDE still ahead of the baseline on the human grades: the AI
+grades can be used, and section 3 says they were checked this way. Kappa well below that, or a winner's lead gone on
+the human grades: the AI grades can't decide the setup, and more requests are graded by hand.
+
+`python -m rag.spotcheck build` makes the file again (seed 2027); it refuses to overwrite a file that has grades.
